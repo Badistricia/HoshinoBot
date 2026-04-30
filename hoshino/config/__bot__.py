@@ -71,9 +71,9 @@ MODULES_ON = {
     'pokemon_whois',
     'dailySum',
     "bilisummary",
-    'aichat',
-    'chatsentinel',
-    'todo_list'
+    # 'aichat',
+    # 'chatsentinel',
+    # 'todo_list'
 
 
 }
