@@ -1,19 +1,17 @@
 # -*- coding: UTF-8 -*-
 """
 作者艾琳有栖
-版本 0.1.0 - MySQL重构版
+版本 0.0.8
 基于 nonebot 问答
 """
 import re
 import random
-import nonebot
-from nonebot.message import Message, MessageSegment
+from nonebot import *
 from . import util
-from . import database
 
-import hoshino
-from hoshino import Service, priv, logger
+from hoshino import Service, priv  # 如果使用hoshino的分群管理取消注释这行
 
+#
 sv_help = '''
 - [有人/大家说AA回答BB] 对所有人生效
 - [我说AA回答BB] 仅仅对个人生效
@@ -37,160 +35,94 @@ CQ码部分
 '''.strip()
 
 sv = Service(
-    name='eqa',
-    use_priv=priv.NORMAL,
-    manage_priv=priv.ADMIN,
-    visible=True,
-    enable_on_default=True,
-    bundle='通用',
-    help_=sv_help
-)
+    name = '调教',  #功能名
+    use_priv = priv.NORMAL, #使用权限   
+    manage_priv = priv.ADMIN, #管理权限
+    visible = True, #False隐藏
+    enable_on_default = True, #是否默认启用
+    bundle = '通用', #属于哪一类
+    help_ = sv_help #帮助文本
+    )
 
-
+    
 @sv.on_fullmatch(["epa进阶用法"])
 async def bangzhu(bot, ev):
     await bot.send(ev, sv_help1)
-
-
+    
 config = util.get_config()
+db = util.init_db(config['cache_dir'])
+
+_bot = get_bot()
 
 admins = config['admins']
-_superusers = hoshino.config.SUPERUSERS if hasattr(hoshino, 'config') else []
-admins = set((admins if isinstance(admins, list) else [admins]) + list(_superusers))
-
-# 初始化数据库
-db = None
+admins = set((admins if isinstance(admins, list) else [admins]) + _bot.config.SUPERUSERS)
 
 
-# 数据库在首次使用时由 ensure_db() 延迟初始化
-
-
-async def ensure_db():
-    """确保数据库已初始化，失败时记录详细错误"""
-    global db
-    if db is None:
-        logger.info("[eqa] DB未初始化，尝试建立连接...")
-        db_config = config.get('database', {})
-        logger.info(f"[eqa] DB配置: host={db_config.get('host','localhost')}, "
-                    f"port={db_config.get('port', 3306)}, "
-                    f"user={db_config.get('user','root')}, "
-                    f"database={db_config.get('database','hoshinoBotDB')}")
-        try:
-            db = await database.init_database(
-                host=db_config.get('host', 'localhost'),
-                port=db_config.get('port', 3306),
-                user=db_config.get('user', 'root'),
-                password=db_config.get('password', ''),
-                database=db_config.get('database', 'hoshinoBotDB')
-            )
-            logger.info("[eqa] 数据库连接初始化成功！")
-            # 验证：打印 eqa_questions 表里的记录数
-            try:
-                async with db._pool.acquire() as _conn:
-                    async with _conn.cursor() as _cur:
-                        await _cur.execute("SELECT COUNT(*) as cnt FROM eqa_questions")
-                        row = await _cur.fetchone()
-                        logger.info(f"[eqa] eqa_questions 表共有 {row[0]} 条问题")
-                        await _cur.execute("SELECT COUNT(*) as cnt FROM eqa_answers")
-                        row2 = await _cur.fetchone()
-                        logger.info(f"[eqa] eqa_answers 表共有 {row2[0]} 条回答")
-            except Exception as e2:
-                logger.warning(f"[eqa] 验证计数失败：{e2}")
-        except Exception as e:
-            logger.error(f"[eqa] 数据库连接失败: {type(e).__name__}: {e}")
-            db = None
-            raise
-    return db
-
-
-@sv.on_message('group')
+@sv.on_message('group')  # 如果使用hoshino的分群管理取消注释这行 并注释下一行的 @_bot.on_message("group")
+# @_bot.on_message("group") # nonebot使用这
 async def eqa_main(*params):
-    _bot = nonebot.get_bot()
     bot, ctx = (_bot, params[0]) if len(params) == 1 else params
 
     msg = str(ctx['message']).strip()
-    group_id = ctx.get('group_id', '?')
-    user_id = ctx.get('user_id', '?')
-    logger.info(f"[eqa] 收到消息 group={group_id} user={user_id} msg={msg!r}")
 
-    # 处理设置所有人问题
+    # 处理回答所有人的问题
     keyword = util.get_msg_keyword(config['comm']['answer_all'], msg, True)
     if keyword:
-        logger.info(f"[eqa] 触发 answer_all，keyword={keyword!r}")
-        try:
-            result = await ask(ctx, keyword, False)
-        except Exception as e:
-            logger.error(f"[eqa] ask(all) 异常: {e}", exc_info=True)
-            return
-        if result:
-            return await bot.send(ctx, result)
+        msg = await ask(ctx, keyword, False)
+        if msg:
+            return await bot.send(ctx, msg)
 
-    # 处理设置个人问题
+    # 处理回答自己的问题
     keyword = util.get_msg_keyword(config['comm']['answer_me'], msg, True)
     if keyword:
-        logger.info(f"[eqa] 触发 answer_me，keyword={keyword!r}")
-        try:
-            result = await ask(ctx, keyword, True)
-        except Exception as e:
-            logger.error(f"[eqa] ask(me) 异常: {e}", exc_info=True)
-            return
-        if result:
-            return await bot.send(ctx, result)
+        msg = await ask(ctx, keyword, True)
+        if msg:
+            return await bot.send(ctx, msg)
 
-    # 回复消息（匹配问答）
-    try:
-        ans = await answer(ctx)
-    except Exception as e:
-        logger.error(f"[eqa] answer() 异常: {e}", exc_info=True)
-        return
+    # 回复消息
+    ans = await answer(ctx)
     if isinstance(ans, list):
         return await bot.send(ctx, ans)
+    # elif isinstance(ans, str):
+    #     return ans
 
-    # 显示全部问题
+    # 显示全部设置的问题
     show_target = util.get_msg_keyword(config['comm']['show_question_list'], msg, True)
-    logger.info(f"[eqa] show_question_list 匹配={show_target!r}")
     if isinstance(show_target, str):
         return await bot.send(ctx, await show_question(ctx, show_target, True))
 
-    # 显示个人问题
+    # 显示设置的问题
     show_target = util.get_msg_keyword(config['comm']['show_question'], msg, True)
-    logger.info(f"[eqa] show_question 匹配={show_target!r}")
     if isinstance(show_target, str):
         return await bot.send(ctx, await show_question(ctx, show_target))
 
-    # 删除问题
+    # 删除设置的问题
     del_target = util.get_msg_keyword(config['comm']['answer_delete'], msg, True)
-    logger.info(f"[eqa] answer_delete 匹配={del_target!r}")
     if del_target:
         return await bot.send(ctx, await del_question(ctx, del_target))
 
-    # 清空问题
+    # 清空设置的问题
     del_all = util.get_msg_keyword(config['comm']['answer_delete_all'], msg, True)
-    logger.info(f"[eqa] answer_delete_all 匹配={del_all!r}")
     if del_all:
         return await bot.send(ctx, await del_question(ctx, del_all, True))
 
 
+# 设置问题的函数
 async def ask(ctx, keyword, is_me):
-    """设置问题的函数"""
     is_super_admin = ctx['user_id'] in admins
     is_admin = util.is_group_admin(ctx) or is_super_admin
-    logger.info(f"[eqa] ask() is_me={is_me} is_admin={is_admin} keyword={keyword!r}")
 
     if config['rule']['only_admin_answer_all'] and not is_me and not is_admin:
         return '回答所有人的只能管理设置啦'
 
     question_handler = config['comm']['answer_me'] if is_me else config['comm']['answer_all']
     answer_handler = config['comm']['answer_handler']
-    logger.info(f"[eqa] ask() answer_handler={answer_handler!r}")
     qa_msg = util.get_msg_keyword(answer_handler, keyword)
-    logger.info(f"[eqa] ask() qa_msg={qa_msg!r}")
     if not qa_msg:
-        logger.warning(f"[eqa] ask() 未能从 keyword={keyword!r} 中提取问答分割，answer_handler={answer_handler!r}")
+        # return f'嗯嗯，加上{answer_handler}后再重新设置试试看吧~'
         return False
     ans, qus = qa_msg
     qus = f'{qus}'.strip()
-    logger.info(f"[eqa] ask() 问题={qus!r} 回答={str(ans)[:50]!r}")
     if not str(qus).strip():
         return '问题呢? 问题呢??'
     if not str(ans).strip():
@@ -198,12 +130,10 @@ async def ask(ctx, keyword, is_me):
 
     # 问题与回答的分割
     ans_start = util.find_ms_str_index(ctx['message'], answer_handler)
-    logger.info(f"[eqa] ask() ans_start={ans_start}")
 
     if re.search(r'\[CQ:image,', qus):
         qus = util.get_message_str(ctx['message'][:ans_start])
         qus = util.get_msg_keyword(question_handler, qus, True).strip()
-        logger.info(f"[eqa] ask() 图片问题，重新提取 qus={qus!r}")
 
     message = []
     _once = False
@@ -220,93 +150,90 @@ async def ask(ctx, keyword, is_me):
                 return '图片缓存失败了啦！'
         message.append(ms)
 
-    logger.info(f"[eqa] ask() message segments={len(message)}")
-    logger.info(f"[eqa] 准备写入DB: group={ctx['group_id']} user={ctx['user_id']} qus={qus!r}")
-
-    # 使用MySQL存储
-    try:
-        db = await ensure_db()
-        question_id = await db.add_question(
-            question=qus,
-            group_id=ctx['group_id'],
-            is_global=is_super_admin and not is_me
-        )
-        logger.info(f"[eqa] 问题已写入，question_id={question_id}")
-
-        await db.add_answer(
-            question_id=question_id,
-            user_id=ctx['user_id'],
-            group_id=ctx['group_id'],
-            is_me=is_me,
-            message=message
-        )
-        logger.info(f"[eqa] 回答已写入 question_id={question_id}")
-    except Exception as e:
-        logger.error(f"[eqa] ask() DB操作失败: {type(e).__name__}: {e}", exc_info=True)
-        return f'保存失败了啦，数据库错误: {type(e).__name__}'
-
+    qus_list = db.get(qus, [])
+    qus_list.append({
+        'user_id': ctx['user_id'],
+        'group_id': ctx['group_id'],
+        'is_me': is_me,
+        'qus': qus,
+        'message': message
+    })
+    db[qus] = qus_list
     return '我学会啦 来问问我吧！'
 
 
-# ensure_db 已在上方定义，请勿重复
-
-
+# 回复的函数
 async def answer(ctx):
-    """回复的函数"""
     msg = util.get_message_str(ctx['message']).strip()
-    group_id = ctx.get('group_id', '?')
-    user_id = ctx.get('user_id', '?')
-    logger.info(f"[eqa] answer() 开始精确匹配 group={group_id} user={user_id} question={msg!r}")
-
-    db = await ensure_db()
-    is_super_admin = ctx['user_id'] in admins
-    
-    ans = await db.get_answer_for_user(
-        question=msg,
-        group_id=ctx['group_id'],
-        user_id=ctx['user_id'],
-        is_super_admin=is_super_admin and config['rule']['super_admin_is_all_group'],
-        priority_self=config['rule']['priority_self_answer']
-    )
-    
-    if not ans:
-        logger.info(f"[eqa] 未找到匹配的关键词: {msg}")
+    ans_list = db.get(msg, [])
+    if not ans_list:
         return False
 
-    logger.info(f"[eqa] 成功匹配到回答 ID: {ans['id']}")
+    group_id = ctx['group_id']
+    user_id = ctx['user_id']
+    super_admin_is_all_group = config['rule']['super_admin_is_all_group']
+    priority_self_answer = config['rule']['priority_self_answer']
+    multiple_question_random_answer = config['rule']['multiple_question_random_answer']
 
-    # 判断是否是自己设置的回复
-    if ans['is_me'] and ans['user_id'] != ctx['user_id']:
+    # 获取到当前群的列表 判断是否来自该群 或者是否是超级管理员
+    # 超级管理员设置的是否为所有群问答
+    ans_list = util.filter_list(ans_list, lambda x: group_id == x['group_id'] or (
+            x['user_id'] in admins if super_admin_is_all_group else False))
+
+    # 木有在这群
+    if not ans_list:
         return False
 
-    msg_content = ans['answer_content']
-    
-    # 处理命令前缀
-    if len(msg_content) == 1:
-        _msg = msg_content[0]
+    # 是否优先自己的回答 是的话则选择自己的列表
+    if priority_self_answer:
+        self_list = util.filter_list(ans_list, lambda x: user_id == x['user_id'])
+        ans_list = self_list if self_list else ans_list
+
+    # 判断规则是否随机
+    if multiple_question_random_answer:
+        # 随机选个
+        ans = random.choice(ans_list)
+    else:
+        # 否则选最后一个
+        ans = ans_list[-1]
+
+    # 判断是否是设置为自己的回复
+    if ans['is_me']:
+        # 如果是自己的回复 但是人不对就返回
+        if ans['user_id'] != user_id:
+            return False
+
+    msg = ans['message']
+    if len(msg) == 1:  # str(Message(msg))
+        _msg = msg[0]
         if _msg['type'] == 'text' and _msg['data']['text'][:1] == config['str']['cmd_head_str']:
             ctx['raw_message'] = _msg['data']['text'][1:]
             ctx['message'] = Message(ctx['raw_message'])
-            nonebot.get_bot().on_message(ctx)
+            _bot.on_message(ctx)
             return False
 
     # 如果使用了base64 那么需要把信息里的图片转换一下
     if config['image_base64']:
-        msg_content = util.message_image2base64(msg_content)
+        ans['message'] = util.message_image2base64(ans['message'])
 
-    return msg_content
+    # 最后就是把验证成功的消息返回去
+    return msg
 
 
+# 显示问题的函数
 async def show_question(ctx, target, show_all=False):
-    """显示问题的函数"""
     print_all_split = config['str']['print_all_split'] or " | "
 
-    is_super_admin = ctx['user_id'] in admins
-    is_admin = util.is_group_admin(ctx) or is_super_admin
-    group_id = ctx['group_id']
+    db_list = list(db.values())
+    # 获取当前群设置的问题列表
+    ans_list = util.get_current_ans_list(ctx, db_list)
 
     if not show_all:
         # 如果只显示个人
+        is_super_admin = ctx['user_id'] in admins
+        is_admin = util.is_group_admin(ctx) or is_super_admin
+
+        # 如果跟了@人的对象
         target = list(int(i) for i in re.findall(r'\[CQ:at,qq=(\d+)]', target.strip()))
         is_at = bool(target)
 
@@ -321,62 +248,52 @@ async def show_question(ctx, target, show_all=False):
         target = [ctx['user_id']]
         is_at = False
 
-    db = await ensure_db()
     msg = ''
-    
     for qq in target:
         head = ''
-        
+        priority_list = []
+        if not show_all:  # 不是显示全部的话就筛选个人
+            # 获取当前qq设置问题列表
+            if qq in admins:
+                ans_list = util.get_all_ans_list_by_qq(qq, db_list)
+            else:
+                ans_list = util.get_all_ans_list_by_qq(qq, ans_list)
+
+        else:
+            # 这是所有人的问答
+            all_list = util.filter_list(ans_list, lambda x: True in list(not i['is_me'] for i in x))
+            # 这人个人问答
+            priority_list = util.filter_list(ans_list, lambda x: True in list(i['is_me'] for i in x))
+
+            ans_list = sum(list(util.get_all_ans_list_by_qq(q, db_list) for q in admins), all_list)
+
+        # 如果是多个人 那就加个名字区别一下
         if is_at:
-            name = await util.get_group_member_name(group_id, qq)
+            name = await util.get_group_member_name(ctx['group_id'], qq)
             head = f'{name} :\n'
 
-        # 获取问答列表
-        answers = await db.get_question_answers_by_user(
-            group_id=group_id,
-            user_id=qq if not show_all else None,
-            is_super_admin=is_super_admin
-        )
-        
-        if not answers:
-            msg += f"{head}还没有设置过问题呢\n"
-            continue
+        str_list = util.get_qus_str_by_list(ans_list)
+        str_list = await util.cq_msg2str(str_list, group_id=ctx['group_id'])
+        # 把问题都打印出来
+        msg_context = f'全体问答:\n{print_all_split.join(str_list)}' if show_all else "\n".join(str_list)
 
-        # 分类显示
-        all_questions = []
-        personal_questions = []
-        
-        for ans in answers:
-            q_text = ans['question']
-            if ans['is_me']:
-                personal_questions.append(q_text)
-            else:
-                all_questions.append(q_text)
-        
-        # 去重
-        all_questions = list(set(all_questions))
-        personal_questions = list(set(personal_questions))
-        
-        # 转换CQ码
-        all_questions = await util.cq_msg2str(all_questions, group_id=group_id)
-        personal_questions = await util.cq_msg2str(personal_questions, group_id=group_id)
-
+        priority_msg = ''
         if show_all:
-            msg_context = f'全体问答:\n{print_all_split.join(all_questions)}' if all_questions else '无'
-            priority_msg = f"\n个人问答:\n{print_all_split.join(personal_questions)}" if personal_questions else ''
-            msg = f"{msg}{head}{msg_context}{priority_msg}\n"
-        else:
-            all_q = all_questions + personal_questions
-            msg = f"{msg}{head}{chr(10).join(all_q)}\n"
+            pri_str_list = util.get_qus_str_by_list(priority_list)
+            pri_str_list = await util.cq_msg2str(pri_str_list, group_id=ctx['group_id'])
+            priority_msg = "\n个人问答:\n" + print_all_split.join(pri_str_list)
 
+        msg = "{}{}{}{}\n".format(msg, head, msg_context if ans_list else f'还没有设置过问题呢', priority_msg)
     return msg
 
 
+# 删除问题的函数
 async def del_question(ctx, target, clear=False):
-    """删除问题的函数"""
     target = util.get_message_str(target).strip()
-    
-    db = await ensure_db()
+    ans_list = db.get(target, [])
+    if not ans_list:
+        return '没这个问题哦'
+
     is_super_admin = ctx['user_id'] in admins
     is_group_admin = util.is_group_admin(ctx) if config['rule']['only_admin_can_delete'] else True
     is_admin = is_group_admin or is_super_admin
@@ -384,25 +301,49 @@ async def del_question(ctx, target, clear=False):
     # 如果直接清空
     if clear:
         if is_super_admin:
-            # 获取问题ID
-            question = await db.get_question(target, ctx['group_id'])
-            if question:
-                await db.delete_question(question['id'])
-                return '清空成功~'
-        return '木有权限啦~~'
+            util.delete_message_image_file(ans_list)
+            db.pop(target)
+            return '清空成功~'
+        else:
+            return '木有权限啦~~'
 
-    # 查找要删除的回答
-    answer_id = await db.find_answer_to_delete(
-        question=target,
-        group_id=ctx['group_id'],
-        user_id=ctx['user_id'],
-        is_admin=is_admin,
-        is_super_admin=is_super_admin,
-        can_delete_super=config['rule']['can_delete_super_admin_qa']
-    )
-    
-    if answer_id:
-        await db.delete_answer(answer_id)
-        return '删除成功啦'
-    
-    return '删除失败 可能木有权限'
+    if config['rule']['question_del_last']:
+        ans_list.reverse()
+
+    is_del_flag = False
+
+    for index, value in enumerate(ans_list):
+        # 如果不是本群就跳过  或者 是超级管理员的话 就继续删除
+        if value['group_id'] != ctx['group_id'] and not (is_super_admin and value['user_id'] in admins):
+            continue
+        # 管理员则直接删除第一个元素
+        if is_admin:
+            if not config['rule']['can_delete_super_admin_qa'] and \
+                    value['user_id'] in admins and \
+                    not is_super_admin:
+                # 不允许删除超级管理员的设置
+                continue
+            else:
+                is_del_flag = True
+                util.delete_message_image_file(value)
+                ans_list.pop(index)
+                break
+        else:
+            # 如果不是管理员 就删除自己的第一个元素
+            if value['user_id'] == ctx['user_id']:
+                is_del_flag = True
+                util.delete_message_image_file(value)
+                ans_list.pop(index)
+                break
+
+    # 表示删除了元素 可以更新数据库了
+    if is_del_flag:
+        # 如果刚刚反转了 那要反转回来
+        if config['rule']['question_del_last']:
+            ans_list.reverse()
+        if bool(ans_list):
+            db[target] = ans_list
+        else:
+            db.pop(target)
+
+    return '删除成功啦' if is_del_flag else '删除失败 可能木有权限'
