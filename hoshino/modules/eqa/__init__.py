@@ -48,6 +48,27 @@ sv = Service(
 @sv.on_fullmatch(["epa进阶用法"])
 async def bangzhu(bot, ev):
     await bot.send(ev, sv_help1)
+
+
+@sv.on_fullmatch(["问答帮助", "帮助问答", "eqa帮助", "epa帮助"])
+async def eqa_help(bot, ev):
+    await bot.send(ev, sv_help)
+
+
+def parse_show_command(keywords, msg: str):
+    """
+    检查消息是否严格为查询问答指令。
+    必须是: 关键词 + 可选空格 + 可选纯[CQ:at,qq=...]码
+    若完全符合则返回指令后参数（空字符串或@码），否则返回 None 避免日常聊天误触
+    """
+    if isinstance(keywords, str):
+        keywords = [keywords]
+    msg = msg.strip()
+    for kw in keywords:
+        pattern = rf'^{re.escape(kw)}(?:\s*\[CQ:at,qq=\d+\])*$'
+        if re.fullmatch(pattern, msg):
+            return msg[len(kw):].strip()
+    return None
     
 config = util.get_config()
 db = util.init_db(config['cache_dir'])
@@ -87,13 +108,13 @@ async def eqa_main(*params):
     #     return ans
 
     # 显示全部设置的问题
-    show_target = util.get_msg_keyword(config['comm']['show_question_list'], msg, True)
-    if isinstance(show_target, str):
+    show_target = parse_show_command(config['comm']['show_question_list'], msg)
+    if show_target is not None:
         return await bot.send(ctx, await show_question(ctx, show_target, True))
 
     # 显示设置的问题
-    show_target = util.get_msg_keyword(config['comm']['show_question'], msg, True)
-    if isinstance(show_target, str):
+    show_target = parse_show_command(config['comm']['show_question'], msg)
+    if show_target is not None:
         return await bot.send(ctx, await show_question(ctx, show_target))
 
     # 删除设置的问题
@@ -223,10 +244,11 @@ async def answer(ctx):
 # 显示问题的函数
 async def show_question(ctx, target, show_all=False):
     print_all_split = config['str']['print_all_split'] or " | "
+    MAX_SHOW_COUNT = 15  # 单次展示上限，防止刷屏
 
     db_list = list(db.values())
     # 获取当前群设置的问题列表
-    ans_list = util.get_current_ans_list(ctx, db_list)
+    cur_group_ans = util.get_current_ans_list(ctx, db_list)
 
     if not show_all:
         # 如果只显示个人
@@ -241,7 +263,7 @@ async def show_question(ctx, target, show_all=False):
         if not config['rule']['member_can_show_other'] and target and not is_admin:
             return '不能看别人设置的问题啦'
 
-        # 如果跟着@人对象 就显示@人的  没有就显示自己的
+        # 如果跟着@人对象 就显示@人的 没有就显示自己的
         target = target if is_at else [ctx['user_id']]
     else:
         # 显示全部
@@ -252,39 +274,48 @@ async def show_question(ctx, target, show_all=False):
     for qq in target:
         head = ''
         priority_list = []
-        if not show_all:  # 不是显示全部的话就筛选个人
-            # 获取当前qq设置问题列表
-            if qq in admins:
-                ans_list = util.get_all_ans_list_by_qq(qq, db_list)
-            else:
-                ans_list = util.get_all_ans_list_by_qq(qq, ans_list)
-
+        if not show_all:  # 仅筛选本群当前个人的问答，杜绝跨群Dump
+            ans_list = util.get_all_ans_list_by_qq(qq, cur_group_ans)
         else:
-            # 这是所有人的问答
-            all_list = util.filter_list(ans_list, lambda x: True in list(not i['is_me'] for i in x))
-            # 这人个人问答
-            priority_list = util.filter_list(ans_list, lambda x: True in list(i['is_me'] for i in x))
-
-            ans_list = sum(list(util.get_all_ans_list_by_qq(q, db_list) for q in admins), all_list)
+            # 本群全体问答
+            all_list = util.filter_list(cur_group_ans, lambda x: True in list(not i['is_me'] for i in x))
+            # 本群个人问答
+            priority_list = util.filter_list(cur_group_ans, lambda x: True in list(i['is_me'] for i in x))
+            ans_list = all_list
 
         # 如果是多个人 那就加个名字区别一下
         if is_at:
             name = await util.get_group_member_name(ctx['group_id'], qq)
             head = f'{name} :\n'
 
-        str_list = util.get_qus_str_by_list(ans_list)
+        str_list = list(util.get_qus_str_by_list(ans_list))
         str_list = await util.cq_msg2str(str_list, group_id=ctx['group_id'])
+        
+        # 截断保护
+        total_q = len(str_list)
+        if total_q > MAX_SHOW_COUNT:
+            str_list = str_list[:MAX_SHOW_COUNT]
+            trunc_tip = f"\n...（共 {total_q} 条，已截断展示前 {MAX_SHOW_COUNT} 条）"
+        else:
+            trunc_tip = ""
+
         # 把问题都打印出来
-        msg_context = f'全体问答:\n{print_all_split.join(str_list)}' if show_all else "\n".join(str_list)
+        msg_context = f'全体问答:\n{print_all_split.join(str_list)}{trunc_tip}' if show_all else f"{chr(10).join(str_list)}{trunc_tip}"
 
         priority_msg = ''
         if show_all:
-            pri_str_list = util.get_qus_str_by_list(priority_list)
+            pri_str_list = list(util.get_qus_str_by_list(priority_list))
             pri_str_list = await util.cq_msg2str(pri_str_list, group_id=ctx['group_id'])
-            priority_msg = "\n个人问答:\n" + print_all_split.join(pri_str_list)
+            total_pri = len(pri_str_list)
+            if total_pri > MAX_SHOW_COUNT:
+                pri_str_list = pri_str_list[:MAX_SHOW_COUNT]
+                pri_trunc_tip = f"\n...（共 {total_pri} 条，已截断展示前 {MAX_SHOW_COUNT} 条）"
+            else:
+                pri_trunc_tip = ""
+            priority_msg = f"\n个人问答:\n{print_all_split.join(pri_str_list)}{pri_trunc_tip}" if pri_str_list else ''
 
-        msg = "{}{}{}{}\n".format(msg, head, msg_context if ans_list else f'还没有设置过问题呢', priority_msg)
-    return msg
+        msg = "{}{}{}{}\n".format(msg, head, msg_context if ans_list else '本群还没有设置过问题呢', priority_msg)
+    return msg.strip()
 
 
 # 删除问题的函数
