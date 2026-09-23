@@ -2,7 +2,7 @@
 
 公主连结图形化活动日历插件, 适用于 `HoshinoBot v2`.
 
-项目地址 <https://github.com/zyujs/pcr_calendar>
+项目地址 <https://github.com/Badistricia/HoshinoBot>
 
 ![calendar](https://user-images.githubusercontent.com/3376669/100040527-70caf300-2e42-11eb-83b6-8139bb4efb93.png)
 
@@ -14,7 +14,7 @@
 
 ## 安装方法
 
-1. 在HoshinoBot的插件目录modules下clone本项目 `git clone https://github.com/zyujs/pcr_calendar.git`
+1. 在HoshinoBot的插件目录modules下clone本项目 `git clone https://github.com/Badistricia/HoshinoBot.git`
 1. 在 `config/__bot__.py`的模块列表里加入 `pcr_calendar`
 1. 重启HoshinoBot
 

@@ -6,7 +6,7 @@ QQ群小游戏插件，机器人为HoshinoBot<br>
 
 在 HoshinoBot\hoshino\modules 目录下使用以下命令拉取本项目<br>
 
-git clone https://github.com/jiluoQAQ/pokemon_whois<br>
+git clone https://github.com/Badistricia/HoshinoBot.git<br>
 
 2.启用：
 

@@ -12,7 +12,7 @@
 * 重启hoshino
 ## 依赖要求
 aiocqhttp>=1.4
->如果你的[Hoshino](https://github.com/Ice-Cirno/HoshinoBot)一直保持最新版本，那一定符合此要求
+>如果你的[Hoshino](https://github.com/Badistricia/HoshinoBot)一直保持最新版本，那一定符合此要求
 
 如果你在使用旧版本并且不愿意更新，可以将代码中两处使用`MessageSegment.image`的地方将`cache`参数去掉，该参数的作用是避免重复下载
 ## 使用方式
@@ -25,7 +25,7 @@ aiocqhttp>=1.4
 * 该api使用量应该不小，所以一天过去的越久，早报图片的发送次数越多，在晚上发送可能会风控
 * 自动推送偶尔会发生读取json出错的情况，推测可能是网络波动
 ## 鸣谢
-[Hoshino](https://github.com/Ice-Cirno/HoshinoBot) <s>星乃真好玩</s>
+[Hoshino](https://github.com/Badistricia/HoshinoBot) <s>星乃真好玩</s>
 
 [早报api](http://dwz.2xb.cn/zaob) <s>虽然我不知道这个api哪里来的也不知道是谁写的</s>
 ## License
