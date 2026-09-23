@@ -10,7 +10,7 @@
 
 1. 在HoshinoBot的插件目录modules下clone本项目
 
-   `git clone https://github.com/Rinco304/hoshino-daliywife2`
+   `git clone https://github.com/Badistricia/HoshinoBot.git`
 
 2. 在 `config/__bot__.py`的模块列表里加入 `hoshino-daliywife2`
 

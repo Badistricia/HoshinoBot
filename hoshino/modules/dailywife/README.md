@@ -6,7 +6,7 @@
 
 ## 本项目地址：
 
-https://github.com/SonderXiaoming/dailywife
+https://github.com/Badistricia/HoshinoBot
 
 ## 部署教程：
 
@@ -14,7 +14,7 @@ https://github.com/SonderXiaoming/dailywife
 
 在 HoshinoBot\hoshino\modules 目录下使用以下命令拉取本项目
 
-git clone https://github.com/SonderXiaoming/dailywife
+git clone https://github.com/Badistricia/HoshinoBot.git
 
 2.启用：
 

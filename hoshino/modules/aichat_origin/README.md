@@ -1,4 +1,4 @@
-> #### https://github.com/Cosmos01/aichat-chatGPT/tree/main的重制
+> #### https://github.com/Badistricia/HoshinoBot aichat 重制版
 > #### 发现一个国产AI:[DeepSeek](https://www.deepseek.com/)看上去很强很便宜，但是旧插件没法直接用了
 > #### 旧版本用的openai0.28，现在openai1.35，之前的修改版记忆功能有问题，就重写了
 > #### 注册白嫖5百万tokens(一个月期限)
@@ -25,7 +25,7 @@
 ## 安装方法
 1. 在HoshinoBot的插件目录modules下clone
    
-`git clone https://github.com/Rlezzo/aichat.git`
+`git clone https://github.com/Badistricia/HoshinoBot.git`
 
 2. 安装必要第三方库：`pip install openai`（当前是1.35版本）
 3. 在 `config/__bot__.py`的MODULES_ON列表里加入 `aichat`
