@@ -37,4 +37,4 @@ async def hp_choose(bot, ev):
     else:
         final=random.choice(choices)
         msgs.append(f'{final}')
-        await bot.send(ev,'\n'.join(msgs),at_sender=True)
+    await bot.send(ev,'\n'.join(msgs),at_sender=True)

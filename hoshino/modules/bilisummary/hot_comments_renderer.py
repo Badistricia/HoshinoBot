@@ -1,9 +1,11 @@
-import html
+import asyncio
 import json
 import os
 import shutil
 import tempfile
 from datetime import datetime
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import config
 
@@ -15,8 +17,22 @@ except ImportError:
 
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_DIR = os.path.join(MODULE_DIR, 'templates')
 TEMP_DIR = os.path.join(MODULE_DIR, 'temp_comments')
 BROWSER_CONFIG_PATH = os.path.join(os.path.dirname(MODULE_DIR), 'dailySum', 'data', 'browser_config.json')
+DEFAULT_CHROME_PATH = '/usr/bin/google-chrome'
+CARD_LOGICAL_WIDTH = 720
+DEVICE_SCALE_FACTOR = 2
+
+_jinja_env = Environment(
+    loader=FileSystemLoader(TEMPLATE_DIR),
+    autoescape=select_autoescape(['html', 'xml']),
+)
+
+_playwright_instance = None
+_browser_instance = None
+_browser_lock = None
+_browser_loop = None
 
 
 def _format_number(num):
@@ -24,6 +40,8 @@ def _format_number(num):
         num = int(num or 0)
     except (TypeError, ValueError):
         return '0'
+    if num >= 100000000:
+        return f'{num / 100000000:.1f}亿'
     if num >= 10000:
         return f'{num / 10000:.1f}万'
     return str(num)
@@ -39,10 +57,22 @@ def _format_time(timestamp):
     return datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d')
 
 
+def _format_pubdate(timestamp):
+    try:
+        timestamp = int(timestamp or 0)
+    except (TypeError, ValueError):
+        return ''
+    if timestamp <= 0:
+        return ''
+    return datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d %H:%M')
+
+
 def _format_duration(duration):
     try:
         duration = int(duration or 0)
     except (TypeError, ValueError):
+        duration = 0
+    if duration < 0:
         duration = 0
     minutes = duration // 60
     seconds = duration % 60
@@ -60,7 +90,18 @@ def _truncate_text(text, max_length):
     return text[:max_length].rstrip() + '...'
 
 
+def _normalize_image_url(url):
+    url = (url or '').strip()
+    if url.startswith('//'):
+        return 'https:' + url
+    if url.startswith('http://'):
+        return 'https://' + url[len('http://'):]
+    return url
+
+
 def _load_browser_path():
+    if os.path.exists(DEFAULT_CHROME_PATH):
+        return DEFAULT_CHROME_PATH
     try:
         if os.path.exists(BROWSER_CONFIG_PATH):
             with open(BROWSER_CONFIG_PATH, 'r', encoding='utf-8') as f:
@@ -72,343 +113,188 @@ def _load_browser_path():
     return ''
 
 
-def _build_comment_html(video_info, comments, comment_status=''):
-    title = html.escape(video_info.get('title') or '未知标题')
-    author = html.escape((video_info.get('owner') or {}).get('name') or '未知UP主')
-    bvid = html.escape(video_info.get('bvid') or '')
-    cover = html.escape(video_info.get('pic') or '')
-    tname = html.escape(video_info.get('tname') or '未知分区')
-    duration = html.escape(_format_duration(video_info.get('duration')))
-    desc = html.escape(_truncate_text(video_info.get('desc') or '', 96))
-    video_url = html.escape(f"https://www.bilibili.com/video/{video_info.get('bvid') or ''}")
+def _get_browser_lock():
+    global _browser_lock, _browser_loop, _browser_instance, _playwright_instance
+    loop = asyncio.get_running_loop()
+    if _browser_lock is None or _browser_loop is not loop:
+        _browser_lock = asyncio.Lock()
+        _browser_loop = loop
+        _browser_instance = None
+        _playwright_instance = None
+    return _browser_lock
+
+
+async def _close_browser_unlocked():
+    global _browser_instance, _playwright_instance
+    browser = _browser_instance
+    pw = _playwright_instance
+    _browser_instance = None
+    _playwright_instance = None
+    if browser is not None:
+        try:
+            await browser.close()
+        except Exception:
+            pass
+    if pw is not None:
+        try:
+            await pw.stop()
+        except Exception:
+            pass
+
+
+async def _get_browser():
+    global _browser_instance, _playwright_instance
+    lock = _get_browser_lock()
+    if _browser_instance is not None and _browser_instance.is_connected():
+        return _browser_instance
+
+    async with lock:
+        if _browser_instance is not None and _browser_instance.is_connected():
+            return _browser_instance
+
+        await _close_browser_unlocked()
+        pw = await async_playwright().start()
+        launch_options = {
+            'args': [
+                '--no-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-gpu',
+                '--disable-setuid-sandbox',
+            ],
+        }
+        browser_path = _load_browser_path()
+        if browser_path:
+            launch_options['executable_path'] = browser_path
+
+        try:
+            browser = await pw.chromium.launch(**launch_options)
+        except Exception:
+            if 'executable_path' in launch_options:
+                launch_options.pop('executable_path', None)
+                browser = await pw.chromium.launch(**launch_options)
+            else:
+                await pw.stop()
+                raise
+
+        _playwright_instance = pw
+        _browser_instance = browser
+        return _browser_instance
+
+
+async def close_browser():
+    """显式关闭复用的 Playwright 浏览器实例。"""
+    if _browser_lock is None:
+        return
+    try:
+        lock = _get_browser_lock()
+    except RuntimeError:
+        return
+    async with lock:
+        await _close_browser_unlocked()
+
+
+def _build_template_context(video_info, comments, comment_status=''):
+    video_info = video_info or {}
+    owner = video_info.get('owner') or {}
     stat = video_info.get('stat') or {}
-    view = _format_number(stat.get('view'))
-    like = _format_number(stat.get('like'))
-    coin = _format_number(stat.get('coin'))
-    favorite = _format_number(stat.get('favorite'))
-    danmaku = _format_number(stat.get('danmaku'))
-    reply = _format_number(stat.get('reply'))
-    width = int(getattr(config, 'HOT_COMMENTS_RENDER_WIDTH', 760))
     max_text_length = int(getattr(config, 'HOT_COMMENTS_MAX_TEXT_LENGTH', 280))
 
-    cover_html = f'<img class="cover" src="{cover}" alt="">' if cover else '<div class="cover cover-fallback">Bilibili</div>'
+    author = (owner.get('name') or '未知UP主').strip()
+    bvid = (video_info.get('bvid') or '').strip()
+    desc_raw = (video_info.get('desc') or '').strip()
+    if desc_raw in ('-', '无', '暂无简介'):
+        desc_raw = ''
+    desc = _truncate_text(desc_raw, 180)
 
-    comment_items = []
-    for index, comment in enumerate(comments, start=1):
-        uname = html.escape(comment.get('uname') or '未知用户')
-        message = html.escape(_truncate_text(comment.get('message'), max_text_length)).replace('\n', '<br>')
-        avatar = html.escape(comment.get('avatar') or '')
-        like = _format_number(comment.get('like'))
-        reply_count = _format_number(comment.get('reply_count'))
-        ctime = _format_time(comment.get('ctime'))
-        child_items = []
+    formatted_comments = []
+    for idx, comment in enumerate(comments or [], start=1):
+        uname = (comment.get('uname') or '未知用户').strip()
+        message = _truncate_text(comment.get('message'), max_text_length)
+        if not message:
+            continue
+        sub_replies = []
         for child in (comment.get('replies') or [])[:2]:
-            child_uname = html.escape(child.get('uname') or '未知用户')
-            child_message = html.escape(_truncate_text(child.get('message'), 120)).replace('\n', '<br>')
-            child_like = _format_number(child.get('like'))
-            if child_message:
-                child_items.append(f"""
-              <div class="child-reply">
-                <span class="child-name">{child_uname}</span>
-                <span class="child-message">{child_message}</span>
-                <span class="child-meta">赞 {child_like}</span>
-              </div>
-                """)
-        children_html = f'<div class="child-replies">{"".join(child_items)}</div>' if child_items else ''
+            child_msg = _truncate_text(child.get('message'), 120)
+            if not child_msg:
+                continue
+            sub_replies.append({
+                'uname': (child.get('uname') or '未知用户').strip(),
+                'message': child_msg,
+                'like': _format_number(child.get('like')),
+            })
+        formatted_comments.append({
+            'rank': idx,
+            'uname': uname,
+            'initial': uname[:1].upper() if uname else 'B',
+            'avatar': _normalize_image_url(comment.get('avatar') or ''),
+            'message': message,
+            'like': _format_number(comment.get('like')),
+            'reply_count': _format_number(comment.get('reply_count')),
+            'ctime': _format_time(comment.get('ctime')),
+            'replies': sub_replies,
+        })
 
-        if avatar:
-            avatar_html = f'<img class="avatar" src="{avatar}" alt="">'
-        else:
-            avatar_html = '<div class="avatar avatar-fallback">B</div>'
+    return {
+        'title': (video_info.get('title') or '未知标题').strip(),
+        'author': author,
+        'author_initial': author[:1].upper() if author else 'U',
+        'owner_face': _normalize_image_url(owner.get('face') or ''),
+        'pubdate': _format_pubdate(video_info.get('pubdate') or video_info.get('ctime')),
+        'bvid': bvid,
+        'cover': _normalize_image_url(video_info.get('pic') or ''),
+        'tname': (video_info.get('tname') or '').strip(),
+        'duration': _format_duration(video_info.get('duration')),
+        'desc': desc,
+        'video_url': f'https://www.bilibili.com/video/{bvid}' if bvid else 'https://www.bilibili.com',
+        'stats': {
+            'view': _format_number(stat.get('view')),
+            'like': _format_number(stat.get('like')),
+            'coin': _format_number(stat.get('coin')),
+            'favorite': _format_number(stat.get('favorite')),
+            'danmaku': _format_number(stat.get('danmaku')),
+            'share': _format_number(stat.get('share')),
+            'reply': _format_number(stat.get('reply')),
+        },
+        'comments': formatted_comments,
+        'comment_status': (comment_status or '').strip(),
+    }
 
-        meta_parts = [f'<span>{ctime}</span>' if ctime else '', f'<span>赞 {like}</span>', f'<span>回复 {reply_count}</span>']
-        meta = ''.join(part for part in meta_parts if part)
 
-        comment_items.append(f"""
-        <article class="comment">
-          <div class="rank">#{index}</div>
-          {avatar_html}
-          <div class="body">
-            <div class="row">
-              <div class="name">{uname}</div>
-              <div class="meta">{meta}</div>
-            </div>
-            <div class="message">{message}</div>
-            {children_html}
-          </div>
-        </article>
-        """)
+def _build_comment_html(video_info, comments, comment_status=''):
+    template = _jinja_env.get_template('video_card.html')
+    context = _build_template_context(video_info, comments, comment_status=comment_status)
+    return template.render(**context)
 
-    if comment_items:
-        comments_html = '\n'.join(comment_items)
-        comments_title = f'高赞评论 Top {len(comments)}'
-    else:
-        status = html.escape(comment_status or '暂无可展示评论')
-        comments_title = '高赞评论'
-        comments_html = f'<div class="empty-comments">{status}</div>'
 
-    return f"""<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    * {{
-      box-sizing: border-box;
-    }}
-    body {{
-      margin: 0;
-      padding: 24px;
-      width: {width}px;
-      background: #f5f7fb;
-      color: #222;
-      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif;
-      letter-spacing: 0;
-    }}
-    .comments-shell {{
-      width: 100%;
-      background: #fff;
-      border: 1px solid #e7e9f0;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 10px 30px rgba(22, 28, 45, 0.08);
-    }}
-    .header {{
-      display: grid;
-      grid-template-columns: 220px 1fr;
-      gap: 20px;
-      padding: 22px 24px;
-      border-bottom: 1px solid #edf0f5;
-      background: #fbfcff;
-    }}
-    .cover {{
-      width: 220px;
-      height: 138px;
-      border-radius: 8px;
-      object-fit: cover;
-      background: #edf0f5;
-      border: 1px solid #e5e7ee;
-    }}
-    .cover-fallback {{
-      display: grid;
-      place-items: center;
-      color: #fff;
-      background: #00a1d6;
-      font-weight: 800;
-      font-size: 20px;
-    }}
-    .video-info {{
-      min-width: 0;
-    }}
-    .eyebrow {{
-      font-size: 13px;
-      color: #fb7299;
-      font-weight: 700;
-      margin-bottom: 8px;
-    }}
-    .title {{
-      font-size: 22px;
-      line-height: 1.35;
-      font-weight: 800;
-      color: #171a21;
-      margin-bottom: 10px;
-      overflow-wrap: anywhere;
-    }}
-    .desc {{
-      color: #697386;
-      font-size: 13px;
-      line-height: 1.5;
-      margin: 8px 0 12px;
-      overflow-wrap: anywhere;
-    }}
-    .sub {{
-      display: flex;
-      gap: 14px;
-      flex-wrap: wrap;
-      font-size: 13px;
-      color: #697386;
-    }}
-    .stats {{
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-top: 14px;
-    }}
-    .stat {{
-      min-width: 0;
-      padding: 9px 10px;
-      border: 1px solid #edf0f5;
-      border-radius: 8px;
-      background: #fff;
-    }}
-    .stat-label {{
-      color: #8a93a6;
-      font-size: 12px;
-      margin-bottom: 3px;
-    }}
-    .stat-value {{
-      color: #171a21;
-      font-weight: 800;
-      font-size: 15px;
-    }}
-    .section-title {{
-      padding: 16px 24px 8px;
-      font-size: 16px;
-      font-weight: 800;
-      color: #171a21;
-    }}
-    .list {{
-      padding: 6px 0;
-    }}
-    .empty-comments {{
-      margin: 14px 24px 22px;
-      padding: 22px;
-      border: 1px dashed #d8ddea;
-      border-radius: 8px;
-      color: #8a93a6;
-      background: #fbfcff;
-      text-align: center;
-      font-size: 14px;
-    }}
-    .comment {{
-      display: grid;
-      grid-template-columns: 42px 46px 1fr;
-      gap: 14px;
-      padding: 18px 24px;
-      border-bottom: 1px solid #edf0f5;
-    }}
-    .comment:last-child {{
-      border-bottom: 0;
-    }}
-    .rank {{
-      font-size: 14px;
-      color: #fb7299;
-      font-weight: 800;
-      padding-top: 5px;
-    }}
-    .avatar {{
-      width: 46px;
-      height: 46px;
-      border-radius: 50%;
-      object-fit: cover;
-      background: #edf0f5;
-      border: 1px solid #e5e7ee;
-    }}
-    .avatar-fallback {{
-      display: grid;
-      place-items: center;
-      color: #fff;
-      background: #00a1d6;
-      font-weight: 800;
-      font-size: 18px;
-    }}
-    .body {{
-      min-width: 0;
-    }}
-    .row {{
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 14px;
-      margin-bottom: 7px;
-    }}
-    .name {{
-      min-width: 0;
-      max-width: 330px;
-      color: #2f3542;
-      font-weight: 700;
-      font-size: 15px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }}
-    .meta {{
-      flex: 0 0 auto;
-      display: flex;
-      gap: 10px;
-      font-size: 12px;
-      color: #8a93a6;
-    }}
-    .message {{
-      font-size: 16px;
-      line-height: 1.62;
-      color: #2b2f38;
-      overflow-wrap: anywhere;
-      white-space: normal;
-    }}
-    .child-replies {{
-      display: grid;
-      gap: 6px;
-      margin-top: 10px;
-      padding: 9px 12px;
-      border-radius: 8px;
-      background: #f7f9fc;
-      border: 1px solid #edf0f5;
-    }}
-    .child-reply {{
-      display: grid;
-      grid-template-columns: minmax(72px, 120px) 1fr auto;
-      gap: 8px;
-      align-items: start;
-      color: #586176;
-      font-size: 13px;
-      line-height: 1.45;
-    }}
-    .child-name {{
-      color: #44506a;
-      font-weight: 700;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }}
-    .child-message {{
-      overflow-wrap: anywhere;
-    }}
-    .child-meta {{
-      color: #9aa3b5;
-      white-space: nowrap;
-    }}
-    .footer {{
-      padding: 12px 24px 16px;
-      color: #9aa3b5;
-      font-size: 12px;
-      background: #fbfcff;
-      border-top: 1px solid #edf0f5;
-    }}
-  </style>
-</head>
-<body>
-  <main class="comments-shell">
-    <section class="header">
-      {cover_html}
-      <div class="video-info">
-        <div class="eyebrow">Bilibili 视频解析</div>
-        <div class="title">{title}</div>
-        <div class="sub">
-          <span>UP 主：{author}</span>
-          <span>分区：{tname}</span>
-          <span>时长：{duration}</span>
-          <span>{bvid}</span>
-        </div>
-        <div class="desc">{desc}</div>
-        <div class="stats">
-          <div class="stat"><div class="stat-label">播放</div><div class="stat-value">{view}</div></div>
-          <div class="stat"><div class="stat-label">点赞</div><div class="stat-value">{like}</div></div>
-          <div class="stat"><div class="stat-label">评论</div><div class="stat-value">{reply}</div></div>
-          <div class="stat"><div class="stat-label">弹幕</div><div class="stat-value">{danmaku}</div></div>
-          <div class="stat"><div class="stat-label">投币</div><div class="stat-value">{coin}</div></div>
-          <div class="stat"><div class="stat-label">收藏</div><div class="stat-value">{favorite}</div></div>
-        </div>
-      </div>
-    </section>
-    <section class="section-title">{comments_title}</section>
-    <section class="list">
-      {comments_html}
-    </section>
-    <section class="footer">{video_url} · 评论来自 bilibili 视频评论区，按点赞数排序展示</section>
-  </main>
-</body>
-</html>"""
+async def _wait_for_assets(page):
+    await page.evaluate("""
+        async () => {
+            if (document.fonts && document.fonts.ready) {
+                await Promise.race([
+                    document.fonts.ready,
+                    new Promise(resolve => setTimeout(resolve, 2000)),
+                ]);
+            }
+            const imgs = Array.from(document.querySelectorAll('img'));
+            await Promise.all(imgs.map(img => {
+                if (img.complete) {
+                    return img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+                }
+                return new Promise(resolve => {
+                    const done = () => {
+                        if (img.decode) {
+                            img.decode().catch(() => {}).finally(resolve);
+                        } else {
+                            resolve();
+                        }
+                    };
+                    img.addEventListener('load', done, { once: true });
+                    img.addEventListener('error', resolve, { once: true });
+                    setTimeout(resolve, 5000);
+                });
+            }));
+        }
+    """)
 
 
 async def render_hot_comments_image(video_info, comments, comment_status=''):
@@ -418,45 +304,45 @@ async def render_hot_comments_image(video_info, comments, comment_status=''):
 
     os.makedirs(TEMP_DIR, exist_ok=True)
     work_dir = tempfile.mkdtemp(prefix='hot_comments_', dir=TEMP_DIR)
-    html_path = os.path.join(work_dir, 'comments.html')
     image_path = os.path.join(work_dir, 'comments.png')
+    html_content = _build_comment_html(video_info, comments, comment_status=comment_status)
 
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(_build_comment_html(video_info, comments, comment_status=comment_status))
-
-    browser_path = _load_browser_path()
-    browser = None
-    try:
-        async with async_playwright() as p:
-            launch_options = {
-                'args': ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
-            }
-            if browser_path:
-                launch_options['executable_path'] = browser_path
-
-            browser = await p.chromium.launch(**launch_options)
+    for attempt in range(2):
+        page = None
+        try:
+            browser = await _get_browser()
             page = await browser.new_page(
-                viewport={'width': int(getattr(config, 'HOT_COMMENTS_RENDER_WIDTH', 760)), 'height': 1200},
-                device_scale_factor=1,
+                viewport={'width': CARD_LOGICAL_WIDTH, 'height': 1200},
+                device_scale_factor=DEVICE_SCALE_FACTOR,
             )
-            await page.goto(f"file:///{html_path.replace(os.sep, '/')}", wait_until='networkidle', timeout=30000)
-            await page.wait_for_timeout(800)
-            container = await page.query_selector('.comments-shell')
-            if container:
-                await container.screenshot(path=image_path)
-            else:
-                await page.screenshot(path=image_path, full_page=True)
-            await browser.close()
+            await page.set_content(html_content, wait_until='domcontentloaded', timeout=20000)
+            await _wait_for_assets(page)
+            await page.wait_for_timeout(120)
 
-        if os.path.exists(image_path) and os.path.getsize(image_path) > 0:
-            return image_path
-        shutil.rmtree(work_dir, ignore_errors=True)
-        return None
-    except Exception:
-        if browser:
-            try:
-                await browser.close()
-            except Exception:
-                pass
-        shutil.rmtree(work_dir, ignore_errors=True)
-        return None
+            container = await page.query_selector('.card-canvas')
+            if container:
+                await container.screenshot(path=image_path, type='png')
+            else:
+                await page.screenshot(path=image_path, full_page=True, type='png')
+
+            if os.path.exists(image_path) and os.path.getsize(image_path) > 0:
+                return image_path
+            break
+        except Exception:
+            if attempt == 0:
+                try:
+                    async with _get_browser_lock():
+                        await _close_browser_unlocked()
+                except Exception:
+                    pass
+                continue
+            break
+        finally:
+            if page is not None:
+                try:
+                    await page.close()
+                except Exception:
+                    pass
+
+    shutil.rmtree(work_dir, ignore_errors=True)
+    return None

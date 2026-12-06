@@ -44,10 +44,10 @@ RES_URL = 'http://127.0.0.1:5000/static/'
 
 
 MODULES_ON = {
+    'yobot',
     'botmanage',
     'dice',
     'groupmaster', #群聊基础功能
-    'pcrclanbattle',
     'priconne',
     'picfinder',
     'reload',#重启
@@ -57,7 +57,6 @@ MODULES_ON = {
     'russian',#俄罗斯轮盘赌
     'memberguess',#猜群友头像
     'portune',#运势插件
-    'pcr_calendar',#全服务器通用日历表，关键词为日历
     'xcw',#数个插件的混合，需要xcw资源包配合链接：https://pan.baidu.com/s/1tb0skZTs8NSHYZ-Tm3Cs0w 提取码：2333
     'revgif',#GIF图倒放
 
@@ -71,6 +70,7 @@ MODULES_ON = {
     'pokemon_whois',
     'dailySum',
     "bilisummary",
+    'music',
     # 'aichat',
     # 'chatsentinel',
     # 'todo_list'

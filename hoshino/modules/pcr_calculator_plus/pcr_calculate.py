@@ -1,4 +1,6 @@
+import ast
 import math
+import operator
 from hoshino import Service
 from hoshino.typing import CQEvent, MessageSegment
 
@@ -7,6 +9,39 @@ sv = Service('pcr_calculate', enable_on_default=True, help_='''尾刀计算器''
 #110 - 90(boss/x) = 89
 
 helpMsg = "请输入boss剩余血量和两刀伤害（可只输一刀或不输入）\n或：boss血量、造成伤害（缺省为boss血量）、打死时间、期望时间（可无）\n例：cal 700w 400 5000000 / cal 2000 34s 56s"
+
+_BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+
+_UNARY_OPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _eval_ast_node(node):
+    if isinstance(node, ast.Expression):
+        return _eval_ast_node(node.body)
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return node.value
+        raise ValueError(f"Unsupported constant: {node.value!r}")
+    if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
+        return _BIN_OPS[type(node.op)](
+            _eval_ast_node(node.left), _eval_ast_node(node.right)
+        )
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
+        return _UNARY_OPS[type(node.op)](_eval_ast_node(node.operand))
+    raise ValueError(f"Unsupported expression node: {type(node).__name__}")
+
+
+def safe_eval_arith(expr: str) -> float:
+    tree = ast.parse(expr, mode="eval")
+    return float(_eval_ast_node(tree))
 
 
 @sv.on_prefix(['尾刀计算', 'cal', '合刀'])
@@ -25,7 +60,7 @@ async def cal(bot, ev: CQEvent):
                     await bot.finish(ev, f"时间错误：{x}")
                 tim.append(x)
             else:
-                x = float(eval(x))
+                x = safe_eval_arith(x)
                 if x <= 0:
                     await bot.finish(ev, f"伤害为负：{x}")
                     return
