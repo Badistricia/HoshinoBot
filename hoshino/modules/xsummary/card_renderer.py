@@ -5,7 +5,6 @@ import asyncio
 import base64
 import html
 import logging
-import os
 import re
 import time
 from pathlib import Path
@@ -13,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from playwright.async_api import async_playwright
+from hoshino.util.browser import new_context
 
 from . import config
 from .twitter_api import (
@@ -32,73 +31,9 @@ _jinja_env = Environment(
     autoescape=select_autoescape(["html", "xml"]),
 )
 
-_playwright_instance = None
-_browser_instance = None
-_browser_loop = None
-_browser_lock: Optional[asyncio.Lock] = None
-_browser_lock_loop = None
-
 _HIGHLIGHT_RE = re.compile(
     r"(https?://[^\s<]+|@[A-Za-z0-9_]{1,30}|#[^\s#<]+)"
 )
-
-
-def _get_lock() -> asyncio.Lock:
-    global _browser_lock, _browser_lock_loop
-    loop = asyncio.get_running_loop()
-    if _browser_lock is None or _browser_lock_loop is not loop:
-        _browser_lock = asyncio.Lock()
-        _browser_lock_loop = loop
-    return _browser_lock
-
-
-async def _close_browser_unlocked() -> None:
-    global _playwright_instance, _browser_instance, _browser_loop
-    try:
-        if _browser_instance is not None:
-            await _browser_instance.close()
-    except Exception:
-        pass
-    try:
-        if _playwright_instance is not None:
-            await _playwright_instance.stop()
-    except Exception:
-        pass
-    _browser_instance = None
-    _playwright_instance = None
-    _browser_loop = None
-
-
-async def _get_browser():
-    global _playwright_instance, _browser_instance, _browser_loop
-    loop = asyncio.get_running_loop()
-    async with _get_lock():
-        if _browser_instance is not None:
-            if _browser_loop is loop and _browser_instance.is_connected():
-                return _browser_instance
-            await _close_browser_unlocked()
-
-        _playwright_instance = await async_playwright().start()
-        launch_args = [
-            "--no-sandbox",
-            "--disable-dev-shm-usage",
-            "--disable-gpu",
-            "--disable-setuid-sandbox",
-        ]
-        chrome_path = "/usr/bin/google-chrome"
-        if os.path.exists(chrome_path):
-            _browser_instance = await _playwright_instance.chromium.launch(
-                executable_path=chrome_path,
-                headless=True,
-                args=launch_args,
-            )
-        else:
-            _browser_instance = await _playwright_instance.chromium.launch(
-                headless=True,
-                args=launch_args,
-            )
-        _browser_loop = loop
-        return _browser_instance
 
 
 def _format_tweet_text_html(text: str) -> str:
@@ -226,12 +161,10 @@ async def render_tweet_card(tweet: TweetData) -> Path:
     )
 
     out_path = config.TEMP_DIR / f"tweet_{tweet.tweet_id}_{int(time.time() * 1000)}.jpg"
-    browser = await _get_browser()
-    context = await browser.new_context(
+    async with new_context(
         viewport={"width": canvas_width, "height": 1200},
         device_scale_factor=config.CARD_SCALE_FACTOR,
-    )
-    try:
+    ) as context:
         page = await context.new_page()
         await page.set_content(html_content, wait_until="domcontentloaded", timeout=15000)
         card = page.locator(".card-canvas")
@@ -240,7 +173,5 @@ async def render_tweet_card(tweet: TweetData) -> Path:
             type="jpeg",
             quality=config.CARD_JPEG_QUALITY,
         )
-    finally:
-        await context.close()
 
     return out_path

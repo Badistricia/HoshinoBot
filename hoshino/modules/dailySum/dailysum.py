@@ -1556,10 +1556,6 @@ def start_scheduler(sv=None):
     
     log_info("启动日报定时器...")
     
-    # 初始化Playwright
-    loop = asyncio.get_event_loop()
-    loop.create_task(init_dailysum_playwright())
-    
     # 设置日报发送定时任务
     if ENABLE_SCHEDULER:
         @scheduler.scheduled_job(

@@ -146,13 +146,6 @@ def init():
         # 启动定时器
         start_scheduler()
         scheduler_started = True
-        
-        # 异步初始化Playwright
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            loop.create_task(init_dailysum_playwright())
-        else:
-            loop.run_until_complete(init_dailysum_playwright())
 
 # 自动初始化
 init()

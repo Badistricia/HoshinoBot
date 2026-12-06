@@ -1,5 +1,3 @@
-import asyncio
-import json
 import os
 import shutil
 import tempfile
@@ -9,18 +7,12 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import config
 
-try:
-    from playwright.async_api import async_playwright
-    PLAYWRIGHT_AVAILABLE = True
-except ImportError:
-    PLAYWRIGHT_AVAILABLE = False
+from hoshino.util.browser import PLAYWRIGHT_AVAILABLE, close_browser, new_context
 
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_DIR = os.path.join(MODULE_DIR, 'templates')
 TEMP_DIR = os.path.join(MODULE_DIR, 'temp_comments')
-BROWSER_CONFIG_PATH = os.path.join(os.path.dirname(MODULE_DIR), 'dailySum', 'data', 'browser_config.json')
-DEFAULT_CHROME_PATH = '/usr/bin/google-chrome'
 CARD_LOGICAL_WIDTH = 720
 DEVICE_SCALE_FACTOR = 2
 
@@ -28,12 +20,6 @@ _jinja_env = Environment(
     loader=FileSystemLoader(TEMPLATE_DIR),
     autoescape=select_autoescape(['html', 'xml']),
 )
-
-_playwright_instance = None
-_browser_instance = None
-_browser_lock = None
-_browser_loop = None
-
 
 def _format_number(num):
     try:
@@ -97,100 +83,6 @@ def _normalize_image_url(url):
     if url.startswith('http://'):
         return 'https://' + url[len('http://'):]
     return url
-
-
-def _load_browser_path():
-    if os.path.exists(DEFAULT_CHROME_PATH):
-        return DEFAULT_CHROME_PATH
-    try:
-        if os.path.exists(BROWSER_CONFIG_PATH):
-            with open(BROWSER_CONFIG_PATH, 'r', encoding='utf-8') as f:
-                browser_path = json.load(f).get('browser_path', '')
-            if browser_path and os.path.exists(browser_path):
-                return browser_path
-    except Exception:
-        return ''
-    return ''
-
-
-def _get_browser_lock():
-    global _browser_lock, _browser_loop, _browser_instance, _playwright_instance
-    loop = asyncio.get_running_loop()
-    if _browser_lock is None or _browser_loop is not loop:
-        _browser_lock = asyncio.Lock()
-        _browser_loop = loop
-        _browser_instance = None
-        _playwright_instance = None
-    return _browser_lock
-
-
-async def _close_browser_unlocked():
-    global _browser_instance, _playwright_instance
-    browser = _browser_instance
-    pw = _playwright_instance
-    _browser_instance = None
-    _playwright_instance = None
-    if browser is not None:
-        try:
-            await browser.close()
-        except Exception:
-            pass
-    if pw is not None:
-        try:
-            await pw.stop()
-        except Exception:
-            pass
-
-
-async def _get_browser():
-    global _browser_instance, _playwright_instance
-    lock = _get_browser_lock()
-    if _browser_instance is not None and _browser_instance.is_connected():
-        return _browser_instance
-
-    async with lock:
-        if _browser_instance is not None and _browser_instance.is_connected():
-            return _browser_instance
-
-        await _close_browser_unlocked()
-        pw = await async_playwright().start()
-        launch_options = {
-            'args': [
-                '--no-sandbox',
-                '--disable-dev-shm-usage',
-                '--disable-gpu',
-                '--disable-setuid-sandbox',
-            ],
-        }
-        browser_path = _load_browser_path()
-        if browser_path:
-            launch_options['executable_path'] = browser_path
-
-        try:
-            browser = await pw.chromium.launch(**launch_options)
-        except Exception:
-            if 'executable_path' in launch_options:
-                launch_options.pop('executable_path', None)
-                browser = await pw.chromium.launch(**launch_options)
-            else:
-                await pw.stop()
-                raise
-
-        _playwright_instance = pw
-        _browser_instance = browser
-        return _browser_instance
-
-
-async def close_browser():
-    """显式关闭复用的 Playwright 浏览器实例。"""
-    if _browser_lock is None:
-        return
-    try:
-        lock = _get_browser_lock()
-    except RuntimeError:
-        return
-    async with lock:
-        await _close_browser_unlocked()
 
 
 def _build_template_context(video_info, comments, comment_status=''):
@@ -304,45 +196,37 @@ async def render_hot_comments_image(video_info, comments, comment_status=''):
 
     os.makedirs(TEMP_DIR, exist_ok=True)
     work_dir = tempfile.mkdtemp(prefix='hot_comments_', dir=TEMP_DIR)
-    image_path = os.path.join(work_dir, 'comments.png')
+    image_path = os.path.join(work_dir, 'comments.jpg')
     html_content = _build_comment_html(video_info, comments, comment_status=comment_status)
 
     for attempt in range(2):
-        page = None
         try:
-            browser = await _get_browser()
-            page = await browser.new_page(
+            async with new_context(
                 viewport={'width': CARD_LOGICAL_WIDTH, 'height': 1200},
                 device_scale_factor=DEVICE_SCALE_FACTOR,
-            )
-            await page.set_content(html_content, wait_until='domcontentloaded', timeout=20000)
-            await _wait_for_assets(page)
-            await page.wait_for_timeout(120)
+            ) as context:
+                page = await context.new_page()
+                await page.set_content(html_content, wait_until='domcontentloaded', timeout=20000)
+                await _wait_for_assets(page)
+                await page.wait_for_timeout(120)
 
-            container = await page.query_selector('.card-canvas')
-            if container:
-                await container.screenshot(path=image_path, type='png')
-            else:
-                await page.screenshot(path=image_path, full_page=True, type='png')
+                container = await page.query_selector('.card-canvas')
+                if container:
+                    await container.screenshot(path=image_path, type='jpeg', quality=90)
+                else:
+                    await page.screenshot(path=image_path, full_page=True, type='jpeg', quality=90)
 
-            if os.path.exists(image_path) and os.path.getsize(image_path) > 0:
-                return image_path
+                if os.path.exists(image_path) and os.path.getsize(image_path) > 0:
+                    return image_path
             break
         except Exception:
             if attempt == 0:
                 try:
-                    async with _get_browser_lock():
-                        await _close_browser_unlocked()
+                    await close_browser()
                 except Exception:
                     pass
                 continue
             break
-        finally:
-            if page is not None:
-                try:
-                    await page.close()
-                except Exception:
-                    pass
 
     shutil.rmtree(work_dir, ignore_errors=True)
     return None

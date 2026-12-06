@@ -5,7 +5,6 @@
 - 支持单菜推荐卡（560px @ 2x -> 1120px）与多选盲盒卡（680px @ 2x -> 1360px）
 """
 
-import asyncio
 import base64
 import io
 import os
@@ -19,15 +18,10 @@ from PIL import Image
 
 from . import config
 
-try:
-    from playwright.async_api import async_playwright
-    PLAYWRIGHT_AVAILABLE = True
-except ImportError:
-    PLAYWRIGHT_AVAILABLE = False
+from hoshino.util.browser import PLAYWRIGHT_AVAILABLE, close_browser, new_context
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_DIR = os.path.join(MODULE_DIR, "templates")
-DEFAULT_CHROME_PATH = "/usr/bin/google-chrome"
 
 SINGLE_LOGICAL_WIDTH = 560
 MULTI_LOGICAL_WIDTH = 680
@@ -39,91 +33,6 @@ _jinja_env = Environment(
     loader=FileSystemLoader(TEMPLATE_DIR),
     autoescape=select_autoescape(["html", "xml"]),
 )
-
-_playwright_instance = None
-_browser_instance = None
-_browser_lock: Optional[asyncio.Lock] = None
-_browser_loop = None
-
-
-def _get_browser_lock() -> asyncio.Lock:
-    global _browser_lock, _browser_loop, _browser_instance, _playwright_instance
-    loop = asyncio.get_running_loop()
-    if _browser_lock is None or _browser_loop is not loop:
-        _browser_lock = asyncio.Lock()
-        _browser_loop = loop
-        _browser_instance = None
-        _playwright_instance = None
-    return _browser_lock
-
-
-async def _close_browser_unlocked() -> None:
-    global _browser_instance, _playwright_instance
-    browser = _browser_instance
-    pw = _playwright_instance
-    _browser_instance = None
-    _playwright_instance = None
-    if browser is not None:
-        try:
-            await browser.close()
-        except Exception:
-            pass
-    if pw is not None:
-        try:
-            await pw.stop()
-        except Exception:
-            pass
-
-
-async def _get_browser():
-    global _browser_instance, _playwright_instance
-    lock = _get_browser_lock()
-    if _browser_instance is not None and _browser_instance.is_connected():
-        return _browser_instance
-
-    async with lock:
-        if _browser_instance is not None and _browser_instance.is_connected():
-            return _browser_instance
-
-        await _close_browser_unlocked()
-        pw = await async_playwright().start()
-        launch_options = {
-            "args": [
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu",
-                "--disable-setuid-sandbox",
-            ],
-        }
-        if os.path.exists(DEFAULT_CHROME_PATH):
-            launch_options["executable_path"] = DEFAULT_CHROME_PATH
-
-        try:
-            browser = await pw.chromium.launch(**launch_options)
-        except Exception:
-            if "executable_path" in launch_options:
-                launch_options.pop("executable_path", None)
-                browser = await pw.chromium.launch(**launch_options)
-            else:
-                await pw.stop()
-                raise
-
-        _playwright_instance = pw
-        _browser_instance = browser
-        return _browser_instance
-
-
-async def close_browser() -> None:
-    """显式关闭复用的 Playwright 浏览器实例。"""
-    if _browser_lock is None:
-        return
-    try:
-        lock = _get_browser_lock()
-    except RuntimeError:
-        return
-    async with lock:
-        await _close_browser_unlocked()
-
 
 def _encode_image_data_uri(image_path: Optional[str], max_width: int = 1000) -> str:
     """读取本地图片并按需缩放编码为 JPEG data URI，兼顾画质与渲染速度。"""
@@ -234,41 +143,33 @@ async def render_food_card_bytes(
     html_content, canvas_width = _build_html(dishes, meal_type, now_dt=now_dt, remark=remark)
 
     for attempt in range(2):
-        page = None
         try:
-            browser = await _get_browser()
-            page = await browser.new_page(
+            async with new_context(
                 viewport={"width": canvas_width, "height": 900},
                 device_scale_factor=DEVICE_SCALE_FACTOR,
-            )
-            await page.set_content(html_content, wait_until="domcontentloaded", timeout=15000)
-            await _wait_for_assets(page)
-            await page.wait_for_timeout(80)
+            ) as context:
+                page = await context.new_page()
+                await page.set_content(html_content, wait_until="domcontentloaded", timeout=15000)
+                await _wait_for_assets(page)
+                await page.wait_for_timeout(80)
 
-            container = await page.query_selector(".card-canvas")
-            if container:
-                png_bytes = await container.screenshot(type="png")
-            else:
-                png_bytes = await page.screenshot(full_page=True, type="png")
+                container = await page.query_selector(".card-canvas")
+                if container:
+                    png_bytes = await container.screenshot(type="png")
+                else:
+                    png_bytes = await page.screenshot(full_page=True, type="png")
 
-            if png_bytes:
-                return png_bytes
+                if png_bytes:
+                    return png_bytes
             break
         except Exception:
             if attempt == 0:
                 try:
-                    async with _get_browser_lock():
-                        await _close_browser_unlocked()
+                    await close_browser()
                 except Exception:
                     pass
                 continue
             break
-        finally:
-            if page is not None:
-                try:
-                    await page.close()
-                except Exception:
-                    pass
     return None
 
 

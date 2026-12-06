@@ -219,7 +219,7 @@ class Chara:
 
 
 
-@sucmd('reload-pcr-chara', force_private=False, aliases=('重载花名册', ))
+@sucmd('reload-poke-chara', force_private=False, aliases=('重载宝可梦花名册', ))
 async def reload_pcr_chara(session: CommandSession):
     try:
         roster.update()
@@ -229,7 +229,7 @@ async def reload_pcr_chara(session: CommandSession):
         await session.send(f'Error: {type(e)}')
 
 
-@sucmd('download-pcr-chara-icon', force_private=False, aliases=('下载角色头像'))
+@sucmd('download-poke-chara-icon', force_private=False, aliases=('下载宝可梦头像', ))
 async def download_pcr_chara_icon(session: CommandSession):
     try:
         id_ = roster.get_id(session.current_arg_text.strip())
