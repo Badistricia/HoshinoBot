@@ -142,3 +142,5 @@ venv.bak/
 .mypy_cache/
 /hoshino/modules/eqa/data/db.sqlite
 /hoshino/modules/dailySum/data/
+
+hoshino/modules/xsummary/temp/

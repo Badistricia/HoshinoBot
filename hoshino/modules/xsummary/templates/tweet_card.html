@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    width: {{ canvas_width }}px;
+    background: #eef1f5;
+    font-family: "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK TC",
+                 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #0f1419;
+    -webkit-font-smoothing: antialiased;
+  }
+  .card-canvas {
+    width: {{ canvas_width }}px;
+    padding: 20px;
+    background: #eef1f5;
+  }
+  .card {
+    background: #ffffff;
+    border-radius: 20px;
+    padding: 24px 26px 20px;
+    box-shadow: 0 6px 24px rgba(15, 20, 25, 0.08);
+    border: 1px solid #e1e8ed;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .author {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+  }
+  .avatar {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e1e8ed;
+    flex-shrink: 0;
+    border: 1px solid rgba(15, 20, 25, 0.06);
+  }
+  .author-meta {
+    min-width: 0;
+  }
+  .name-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .author-name {
+    font-size: 18px;
+    font-weight: 700;
+    color: #0f1419;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 720px;
+  }
+  .verified-badge {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    fill: #1d9bf0;
+  }
+  .author-handle {
+    font-size: 14px;
+    color: #536471;
+    margin-top: 2px;
+  }
+  .x-logo {
+    width: 24px;
+    height: 24px;
+    fill: #0f1419;
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+  .tweet-text {
+    font-size: 19px;
+    line-height: 1.58;
+    color: #0f1419;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin-bottom: 14px;
+  }
+  .tweet-text .hl {
+    color: #1d9bf0;
+  }
+
+  /* Single image / Video box */
+  .media-box {
+    position: relative;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #e1e8ed;
+    background: #f7f9f9;
+    margin-bottom: 14px;
+  }
+  .media-img {
+    display: block;
+    width: 100%;
+    max-height: 760px;
+    object-fit: cover;
+  }
+
+  /* Multi-photo layouts */
+  .photo-grid {
+    display: grid;
+    gap: 3px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #e1e8ed;
+    background: #ffffff;
+    margin-bottom: 14px;
+  }
+  .photo-grid img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #f2f5f7;
+  }
+
+  /* 1xN Panoramic strip (tall stitched multi-photo memes, zero vertical crop!) */
+  .photo-grid.layout-strip {
+    grid-template-columns: repeat({{ photo_items|length }}, 1fr);
+    gap: 2px;
+  }
+  .photo-grid.layout-strip img {
+    width: 100%;
+    height: auto;
+    max-height: 680px;
+    object-fit: cover;
+  }
+
+  /* Standard X native 2-photo side-by-side */
+  .photo-grid.layout-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .photo-grid.layout-2 .cell {
+    aspect-ratio: 4 / 5;
+    max-height: 460px;
+    overflow: hidden;
+  }
+
+  /* Standard X native 3-photo (1 large left + 2 stacked right) */
+  .photo-grid.layout-3 {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 220px 220px;
+  }
+  .photo-grid.layout-3 .cell-0 {
+    grid-row: 1 / 3;
+  }
+
+  /* Standard X native 4-photo 2x2 */
+  .photo-grid.layout-4 {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 240px 240px;
+  }
+
+  /* 5+ non-strip fallback 3-column grid */
+  .photo-grid.layout-many {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .photo-grid.layout-many .cell {
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+  }
+
+  .cell {
+    position: relative;
+    overflow: hidden;
+    background: #f2f5f7;
+  }
+  .media-placeholder {
+    height: 220px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #536471;
+    font-size: 15px;
+    background: #f2f5f7;
+  }
+  .play-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 20, 25, 0.16);
+  }
+  .play-circle {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: rgba(29, 155, 240, 0.92);
+    border: 3px solid #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+  .play-triangle {
+    width: 0;
+    height: 0;
+    margin-left: 5px;
+    border-style: solid;
+    border-width: 12px 0 12px 20px;
+    border-color: transparent transparent transparent #ffffff;
+  }
+  .duration-pill {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    background: rgba(15, 20, 25, 0.78);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+  .video-notice {
+    font-size: 13px;
+    color: #536471;
+    margin: -6px 0 12px;
+  }
+  .quote-box {
+    border: 1px solid #cfd9de;
+    border-radius: 14px;
+    padding: 14px 16px;
+    background: #fafcfd;
+    margin-bottom: 14px;
+  }
+  .quote-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .quote-avatar {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e1e8ed;
+  }
+  .quote-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f1419;
+  }
+  .quote-handle {
+    font-size: 13px;
+    color: #536471;
+  }
+  .quote-text {
+    font-size: 15px;
+    line-height: 1.5;
+    color: #0f1419;
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 6;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .quote-media {
+    margin-top: 10px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #e1e8ed;
+  }
+  .quote-media img {
+    display: block;
+    width: 100%;
+    max-height: 300px;
+    object-fit: cover;
+  }
+  .link-card {
+    border: 1px solid #cfd9de;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #ffffff;
+    margin-bottom: 14px;
+  }
+  .link-card-img {
+    display: block;
+    width: 100%;
+    max-height: 320px;
+    object-fit: cover;
+  }
+  .link-card-body {
+    padding: 12px 14px;
+  }
+  .link-card-domain {
+    font-size: 12px;
+    color: #536471;
+    margin-bottom: 3px;
+  }
+  .link-card-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f1419;
+    margin-bottom: 4px;
+  }
+  .link-card-desc {
+    font-size: 13px;
+    color: #536471;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .footer {
+    border-top: 1px solid #eff3f4;
+    padding-top: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .time-text {
+    font-size: 13px;
+    color: #536471;
+  }
+  .stats {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-size: 13px;
+    color: #536471;
+    font-weight: 500;
+  }
+  .stat-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .stat-icon {
+    width: 16px;
+    height: 16px;
+    fill: #536471;
+  }
+</style>
+</head>
+<body>
+<div class="card-canvas">
+  <div class="card">
+    <div class="header">
+      <div class="author">
+        {% if avatar_data_uri %}
+        <img class="avatar" src="{{ avatar_data_uri }}" alt="">
+        {% else %}
+        <div class="avatar"></div>
+        {% endif %}
+        <div class="author-meta">
+          <div class="name-row">
+            <span class="author-name">{{ tweet.author_name }}</span>
+            {% if tweet.verified %}
+            <svg class="verified-badge" viewBox="0 0 22 22"><path d="M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.131-.634-.437-1.218-.882-1.687-.47-.445-1.053-.75-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.62 11 1.604c-.646.017-1.273.213-1.813.568s-.969.854-1.24 1.44c-.608-.223-1.267-.272-1.902-.14-.635.13-1.22.436-1.69.882-.445.47-.749 1.055-.878 1.688-.13.633-.08 1.29.144 1.896-.587.274-1.087.705-1.443 1.245-.356.54-.555 1.17-.574 1.817.02.647.218 1.276.574 1.817.356.54.856.972 1.443 1.245-.224.606-.274 1.263-.144 1.896.13.634.433 1.218.877 1.688.47.443 1.054.747 1.687.878.633.132 1.29.084 1.897-.136.274.586.705 1.084 1.246 1.439.54.354 1.17.551 1.816.569.647-.016 1.276-.213 1.817-.567s.972-.854 1.245-1.44c.604.239 1.266.296 1.903.164.636-.132 1.22-.447 1.68-.907.46-.46.776-1.044.908-1.681s.075-1.299-.165-1.903c.586-.274 1.084-.705 1.439-1.246.354-.54.551-1.17.569-1.816zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z"/></svg>
+            {% endif %}
+          </div>
+          <div class="author-handle">@{{ tweet.author_handle }}</div>
+        </div>
+      </div>
+      <svg class="x-logo" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+    </div>
+
+    {% if formatted_text %}
+    <div class="tweet-text">{{ formatted_text | safe }}</div>
+    {% endif %}
+
+    {% if photo_items|length > 1 %}
+    <div class="photo-grid {{ grid_layout_class }}">
+      {% for uri in photo_items %}
+      <div class="cell cell-{{ loop.index0 }}">
+        {% if uri %}
+        <img src="{{ uri }}" alt="">
+        {% else %}
+        <div class="media-placeholder">加载失败</div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% elif primary_media %}
+    <div class="media-box">
+      {% if primary_media_data_uri %}
+      <img class="media-img" src="{{ primary_media_data_uri }}" alt="">
+      {% else %}
+      <div class="media-placeholder">媒体预览加载失败</div>
+      {% endif %}
+
+      {% if primary_media.kind in ("video", "gif") %}
+      <div class="play-overlay">
+        <div class="play-circle"><div class="play-triangle"></div></div>
+      </div>
+      <div class="duration-pill">{% if primary_media.kind == "gif" %}GIF{% else %}{{ video_duration_str }}{% endif %}</div>
+      {% endif %}
+    </div>
+    {% if video_too_long %}
+    <div class="video-notice">🎬 视频较长（{{ video_duration_str }}），暂不自动下载，请点击原链接观看</div>
+    {% endif %}
+    {% elif tweet.card_title %}
+    <div class="link-card">
+      {% if card_image_data_uri %}
+      <img class="link-card-img" src="{{ card_image_data_uri }}" alt="">
+      {% endif %}
+      <div class="link-card-body">
+        {% if tweet.card_domain %}<div class="link-card-domain">{{ tweet.card_domain }}</div>{% endif %}
+        <div class="link-card-title">{{ tweet.card_title }}</div>
+        {% if tweet.card_desc %}<div class="link-card-desc">{{ tweet.card_desc }}</div>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if tweet.quote %}
+    <div class="quote-box">
+      <div class="quote-header">
+        {% if quote_avatar_data_uri %}
+        <img class="quote-avatar" src="{{ quote_avatar_data_uri }}" alt="">
+        {% endif %}
+        <span class="quote-name">{{ tweet.quote.author_name }}</span>
+        <span class="quote-handle">@{{ tweet.quote.author_handle }}</span>
+      </div>
+      {% if tweet.quote.text %}
+      <div class="quote-text">{{ tweet.quote.text }}</div>
+      {% endif %}
+      {% if quote_media_data_uri %}
+      <div class="quote-media"><img src="{{ quote_media_data_uri }}" alt=""></div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="footer">
+      <div class="time-text">{{ tweet.created_at_cn }}</div>
+      <div class="stats">
+        {% if stats.replies is not none %}
+        <div class="stat-item">
+          <svg class="stat-icon" viewBox="0 0 24 24"><path d="M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.49 0 8.129 3.64 8.129 8.13 0 2.96-1.607 5.68-4.196 7.11l-8.054 4.46v-3.69h-.067c-4.49.1-8.183-3.51-8.183-8.01zm8.005-6c-3.317 0-6.005 2.69-6.005 6 0 3.37 2.77 6.08 6.138 6.01l.351-.01h1.761v2.3l5.087-2.81c1.951-1.08 3.163-3.13 3.163-5.36 0-3.39-2.744-6.13-6.129-6.13H9.756z"/></svg>
+          <span>{{ stats.replies }}</span>
+        </div>
+        {% endif %}
+        {% if stats.retweets is not none %}
+        <div class="stat-item">
+          <svg class="stat-icon" viewBox="0 0 24 24"><path d="M4.5 3.88l4.432 4.14-1.364 1.46L5.5 7.55V16c0 1.1.896 2 2 2H13v2H7.5c-2.209 0-4-1.79-4-4V7.55L1.432 9.48.068 8.02 4.5 3.88zM16.5 6H11V4h5.5c2.209 0 4 1.79 4 4v8.45l2.068-1.93 1.364 1.46-4.432 4.14-4.432-4.14 1.364-1.46 2.068 1.93V8c0-1.1-.896-2-2-2z"/></svg>
+          <span>{{ stats.retweets }}</span>
+        </div>
+        {% endif %}
+        {% if stats.likes is not none %}
+        <div class="stat-item">
+          <svg class="stat-icon" viewBox="0 0 24 24"><path d="M16.697 5.5c-1.222-.06-2.679.51-3.89 2.16l-.805 1.09-.806-1.09C9.984 6.01 8.526 5.44 7.304 5.5c-1.243.07-2.349.78-2.91 1.91-.552 1.12-.633 2.78.479 4.82 1.074 1.97 3.257 4.27 7.129 6.61 3.87-2.34 6.052-4.64 7.126-6.61 1.111-2.04 1.03-3.7.477-4.82-.561-1.13-1.666-1.84-2.908-1.91zm4.187 7.69c-1.351 2.48-4.001 5.12-8.379 7.67l-.503.3-.504-.3c-4.379-2.55-7.029-5.19-8.382-7.67-1.36-2.5-1.41-4.86-.514-6.67.887-1.79 2.647-2.91 4.601-3.01 1.651-.09 3.368.56 4.798 2.01 1.429-1.45 3.146-2.1 4.796-2.01 1.954.1 3.714 1.22 4.601 3.01.896 1.81.846 4.17-.514 6.67z"/></svg>
+          <span>{{ stats.likes }}</span>
+        </div>
+        {% endif %}
+        {% if stats.views is not none %}
+        <div class="stat-item">
+          <svg class="stat-icon" viewBox="0 0 24 24"><path d="M8.75 21V3h2v18h-2zM18 21V8.5h2V21h-2zM4 21l.004-10h2L6 21H4zm9.248 0v-7h2v7h-2z"/></svg>
+          <span>{{ stats.views }}</span>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
