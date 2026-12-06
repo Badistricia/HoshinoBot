@@ -81,6 +81,49 @@ async def get_chat_response(group_id, text, config):
     record = config.get("record", True)
     messages = conversation_manager.get_messages(group_id, record)
 
+    # --- Feature: Shared Memory with ChatSentinel ---
+    # Try to fetch recent group chat context from ChatSentinel if available
+    try:
+        from hoshino.modules.chatsentinel.manager import get_instance
+        inst = get_instance(int(group_id))
+        # Get recent context from ChatSentinel (e.g. last 20 messages)
+        recent_logs = inst.memory.get_full_context_str(limit=20)
+        
+        if recent_logs:
+            # Construct a context summary message
+            # We use 'system' role to enforce context, ensuring it's treated as background info.
+            # We explicitly tell the model that this is BACKGROUND CONTEXT and it should answer the USER'S question based on it.
+            
+            context_msg = {
+                "role": "system", 
+                "content": f"""[重要背景信息]
+以下是该群最近的公共聊天记录（时间顺序：旧->新）。
+请务必阅读这些记录，以便理解用户提问的背景（例如"刚才发生了什么"）。
+如果用户询问刚才的话题，请根据这些记录进行总结或回答。
+注意：不要复读聊天记录，而是作为你知识的一部分。
+
+--- 群聊上下文开始 ---
+{recent_logs}
+--- 群聊上下文结束 ---
+"""
+            }
+            
+            # Find insertion point: After the first message (usually Persona)
+            # Ensure we insert it early enough so it's "background", but after the persona definition.
+            # If the first message is system, insert after it.
+            if len(messages) > 0 and messages[0]['role'] == 'system':
+                messages.insert(1, context_msg)
+            else:
+                messages.insert(0, context_msg)
+            
+            logger.info(f"[AiChat] Injected {len(recent_logs.splitlines())} lines of context from ChatSentinel.")
+                
+    except ImportError:
+        pass
+    except Exception as e:
+        logger.warning(f"Failed to fetch ChatSentinel context: {e}")
+    # ------------------------------------------------
+
     # 将用户的问题临时添加到消息中
     messages.append({"role": "user", "content": text})
 

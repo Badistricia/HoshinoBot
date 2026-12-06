@@ -1,542 +1,585 @@
 # -*- coding: utf-8 -*-
 """
-今天吃什么模块配置文件
-包含早餐、午餐、晚餐、小吃的菜谱列表
+今天吃什么模块配置文件与食谱库管理
+- 自动扫描并清洗本地美食图片库（严格过滤扩展名、去除脏前后缀与价格数字）
+- 按标准化菜名分组，保证每道菜等概率抽取（消除多图偏置）
+- 将猎奇/宴席类菜品分离至独立的 feast 池，并融合精选日常外卖/家常美食
+- 支持按 Asia/Shanghai 时段智能匹配餐次
 """
 
-# 早餐菜谱列表
-BREAKFAST_FOODS = [
-    "八宝燕窝粥.jpg",
-    "八宝粥.jpg",
-    "叉烧包.jpg",
-    "大小吃-烧麦.JPG",
-    "小吃-多滋灌汤包.jpg",
-    "小吃-龙抄手.jpg",
-    "手抓饼 (1).jpg",
-    "手抓饼 (2).jpg",
-    "手抓饼 (3).jpg",
-    "手抓饼 (4).JPG",
-    "手抓饼 (5).jpg",
-    "春卷.JPG",
-    "木瓜养颜粥.jpg",
-    "木瓜雪蛤粥1.jpg",
-    "点心--上海生煎包.JPG",
-    "点心-灌汤包.JPG",
-    "牛肉丸粥.jpg",
-    "白粥.JPG",
-    "粥水胜瓜浸鱼嘴.jpg",
-    "红枣南瓜粥.jpg",
-    "红枣鸡粥.jpg",
-    "红薯粥.jpg",
-    "肠粉 (10).jpg",
-    "肠粉 (1).jpg",
-    "肠粉 (2).jpg",
-    "肠粉 (3).jpg",
-    "肠粉 (4).jpg",
-    "肠粉 (5).jpg",
-    "肠粉 (6).jpg",
-    "肠粉 (7).jpg",
-    "肠粉 (8).jpg",
-    "肠粉 (9).jpg",
-    "菠萝粥.jpg",
-    "葱花饼.jpg",
-    "虫草花鸡扒粥早餐鸡粥.jpg",
-    "西红柿菠萝粥.jpg",
-    "豆花泡馍.JPG",
-    "野菜粥.jpg",
-    "馄饨 (1).jpg",
-    "馄饨 (2).jpg",
-    "馄饨 (3).jpg",
-    "馄饨 (4).jpg",
-    "馄饨 (5).jpg",
-    "馄饨 (6).jpg",
-    "馄饨 (7).jpg",
-    "馄饨 (8).jpg",
-    "香菇牛肉粥.jpg",
-    "鱼片葱花粥.jpg",
-    "鲜美水果粥.jpg"
-]
+import os
+import random
+import re
+from collections import defaultdict
+from datetime import datetime
+from typing import Dict, List, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
 
-# 午餐菜谱列表
-LUNCH_FOODS = [
-    "一品东坡肉 (6).jpg",
-    "一品毛血旺 (1).jpg",
-    "一品盛宴.jpg",
-    "一品私房鹿柳 (2).jpg",
-    "五彩串烧法兰肠.jpg",
-    "京味豆腐荷碗肉.tif",
-    "传统咸烧肉.JPG",
-    "信阳焖鱼 (4).jpg",
-    "八宝水波蛋.jpg",
-    "八宝辣子掌中宝.jpg",
-    "关中臊子面18元窝  5元碗.jpg",
-    "养颜猪手.jpg",
-    "农夫烤鲳鱼.JPG",
-    "农家回锅肉.jpg",
-    "农家小炒肉d2.jpg",
-    "冰碗肥牛.JPG",
-    "凉拌牛肉.jpg",
-    "凉瓜炒牛柳1.jpg",
-    "凯撒沙拉.JPG",
-    "刀拔面.jpg",
-    "刺身拼盘5.jpg",
-    "剁椒大鱼头(1).JPG",
-    "剁椒桂鱼.JPG",
-    "剁椒肉片.jpg",
-    "剁椒面.JPG",
-    "剔尖面.jpg",
-    "剪刀面.jpg",
-    "半汤土鳝鱼.jpg",
-    "南国风情.jpg",
-    "南瓜汁焗牛仔骨.jpg",
-    "南瓜蒸上排.jpg",
-    "博山炸肉.jpg",
-    "原生态烤羊腿 (1).jpg",
-    "啤酒鸭7.jpg",
-    "嘎鱼炖鱼杂.jpg",
-    "回锅牛肉.jpg",
-    "回锅肉.jpg",
-    "国宴福满多  38.jpg",
-    "大热-肉酱海参.JPG",
-    "大热-遍地开花.JPG",
-    "大蒜烧肚条.JPG",
-    "大连鲍炖辽参.jpg",
-    "姜葱生肠1.jpg",
-    "姜葱花甲.jpg",
-    "安康臊子面.jpg",
-    "安格斯肋肉砖 (2).jpg",
-    "宝鸡珍珍面12位.jpg",
-    "宫保鸡丁.jpg",
-    "宰羊大烤 (2).jpg",
-    "小炒腰花 (5).jpg",
-    "小碗蒸梅菜扣肉.jpg",
-    "小米虾仁.jpg",
-    "小葱拌河虾 (5).jpg",
-    "小龙虾.jpg",
-    "岐山哨子面6碗.jpg",
-    "岩米金汤浓虾球.jpg",
-    "川-妙龄蛇碌.JPG",
-    "川粤--青豆粉蒸肉.JPG",
-    "川酱腊鸭珍.JPG",
-    "川-韭香小河虾.JPG",
-    "巴山生炒鸡 (2).jpg",
-    "巴提亚烤羊排.jpg",
-    "巴蜀毛血旺.jpg",
-    "巴蜀烧四样 元.jpg",
-    "干煸脆骨.jpg",
-    "干锅啤酒鸭.jpg",
-    "干锅香干腊肉1.jpg",
-    "平遥牛肉.jpg",
-    "怀旧---北京烤鸭.JPG",
-    "扯面 (2).jpg",
-    "披萨 (1).jpg",
-    "披萨 (2).jpg",
-    "披萨 (3).jpg",
-    "披萨 (4).jpg",
-    "披萨 (5).jpg",
-    "拌面.tif",
-    "文哈蒸水蛋.jpg",
-    "新疆卤牛肉.jpg",
-    "日式海鲜汤乌冬面.jpg",
-    "旦旦面.jpg",
-    "春色嫩牛柳(1).JPG",
-    "木桶水晶鸡.jpg",
-    "木桶鸡2.jpg",
-    "木桶鸡.jpg",
-    "杂粮炖排骨 (3).jpg",
-    "杂酱面.jpg",
-    "杏鲍菇捞饭.JPG",
-    "杏鲍菇炒牛柳 (4).jpg",
-    "杭味卤鸭.jpg",
-    "果木烤猪骨扒108元.jpg",
-    "果汁煎猪（鸡扒）扒.jpg",
-    "果王烤蘑菇炒菠菜.jpg",
-    "枣蓉蒜香蒸鳄鱼尾1.JPG",
-    "梅子碌鹅.jpg",
-    "梅菜腊猪手.jpg",
-    "椒麻鸡.jpg",
-    "沙滩乌鱼片.JPG",
-    "沙爹牛河.jpg",
-    "沙窝牛仔骨.jpg",
-    "河南烩面 (1).jpg",
-    "河南烩面 (2).jpg",
-    "河南烩面 (3).jpg",
-    "河南烩面 (4).jpg",
-    "河滩烤虾.JPG",
-    "油泼面+98.jpg",
-    "法烤羊排.jpg",
-    "泡椒牛筋.jpg",
-    "泡椒田螺.jpg",
-    "泡椒鸡珍.jpg",
-    "海参杂粮包.jpg",
-    "海香菇  元份.jpg",
-    "清汤苦笋衣.JPG",
-    "湘味煮干丝 (3).jpg",
-    "湘西爆腰花 (1).jpg",
-    "滑菇酥肉.jpg",
-    "潮式卤水拼38元份.JPG",
-    "潮式海鲜粥.jpg",
-    "澳带虫草花蒸胜瓜.jpg",
-    "火腿刀板香.jpg",
-    "火锅面条.JPG",
-    "炒乌冬面.jpg",
-    "炒揪面片.jpg",
-    "炸鸡腿鸡翅鸡块 (10).jpg",
-    "炸鸡腿鸡翅鸡块 (1).jpg",
-    "炸鸡腿鸡翅鸡块 (2).jpg",
-    "炸鸡腿鸡翅鸡块 (3).jpg",
-    "炸鸡腿鸡翅鸡块 (4).jpg",
-    "炸鸡腿鸡翅鸡块 (5).jpg",
-    "炸鸡腿鸡翅鸡块 (6).jpg",
-    "炸鸡腿鸡翅鸡块 (7).jpg",
-    "炸鸡腿鸡翅鸡块 (8).jpg",
-    "炸鸡腿鸡翅鸡块 (9).jpg",
-    "烤三文鱼排.jpg",
-    "烤全牛.jpg",
-    "烤烧白鳝.jpg",
-    "烤牛生筋.jpg",
-    "烤牛舌 15元.jpg",
-    "烤羊背脊.jpg",
-    "烤羊腿.jpg",
-    "烤肉串1.jpg",
-    "烤青鱼定食.jpg",
-    "烤鱼.jpg",
-    "烤鳗鱼.jpg",
-    "烤鸡 (1).jpg",
-    "烤鸡 (2).jpg",
-    "烤鸡 (3).jpg",
-    "烤鸡 (4).jpg",
-    "烤鸡 (5).jpg",
-    "烤鸡 (6).jpg",
-    "烤鸭 (1).jpg",
-    "烤鸭1.jpg",
-    "烤鸭 (2).jpg",
-    "烤鸭 (3).jpg",
-    "烤鸭 (4).jpg",
-    "烤鸭 (5).jpg",
-    "烤鸭 (6).jpg",
-    "烩面.jpg",
-    "热-卤汁蒸鱼.JPG",
-    "热--腊八豆蒸鳕鱼.JPG",
-    "热-蒸饺鳝片.JPG",
-    "热-金丝沙拉虾.JPG",
-    "热--铁板茄子.JPG",
-    "热-铁板黄喉鸡.JPG",
-    "热-铁板龙须.jpg",
-    "焖酥鱼.jpg",
-    "爱家特麻锅.JPG",
-    "牛仔排配味菜.jpg",
-    "牛排猪排羊排 (10).jpg",
-    "牛排猪排羊排 (11).jpg",
-    "牛排猪排羊排 (12).jpg",
-    "牛排猪排羊排 (13).jpg",
-    "牛排猪排羊排 (14).jpg",
-    "牛排猪排羊排 (15).jpg",
-    "牛排猪排羊排 (16).jpg",
-    "牛排猪排羊排 (17).jpg",
-    "牛排猪排羊排 (1).jpg",
-    "牛排猪排羊排 (2).jpg",
-    "牛排猪排羊排 (3).jpg",
-    "牛排猪排羊排 (4).jpg",
-    "牛排猪排羊排 (5).jpg",
-    "牛排猪排羊排 (6).jpg",
-    "牛排猪排羊排 (7).jpg",
-    "牛排猪排羊排 (8).jpg",
-    "牛排猪排羊排 (9).jpg",
-    "牛肉汉堡.jpg",
-    "牛肉面.jpg",
-    "牛肋骨.jpg",
-    "牡蛎煎蛋.jpg",
-    "特制排类-法式烤羊排.jpg",
-    "特---旧社会.JPG",
-    "特色-咖喱大蟹皇.JPG",
-    "特色-康巴汉子.JPG",
-    "珍球丸子.jpg",
-    "珍菌一锅出.jpg",
-    "琥珀兰度百合.JPG",
-    "琥珀山药.jpg",
-    "田圆风光.jpg",
-    "番茄肉丸汤.jpg",
-    "番茄鱼翅.jpg",
-    "白椒蒸香干.jpg",
-    "白氏辽参.JPG",
-    "白灵菇炒鱼唇.JPG",
-    "白灼海螺片.jpg",
-    "白灼芥菜（咸鲜）.jpg",
-    "白灼虾图片.jpg",
-    "白辣椒炒风吹肉.jpg",
-    "白辣椒炒鸡胗.jpg",
-    "百合银耳扣南瓜.jpg",
-    "百合黑椒牛仔.JPG",
-    "百花卷.jpg",
-    "百花蒸豆腐(1).JPG",
-    "碧绿水晶蹄 (6).jpg",
-    "碧绿福果炒虾球.jpg",
-    "秘制老南瓜.jpg",
-    "粤式宫保鸡脆骨 (4).jpg",
-    "粤菜-妙制猪颈肉.JPG",
-    "粤菜-虫草花炒辽参.jpg",
-    "粤菜-酱爆豆干.jpg",
-    "粤菜-酱爆银鳕鱼赛？蟹.jpg",
-    "粤菜-金麦掌中宝.JPG",
-    "精烤羊棒.jpg",
-    "精选上脑肥牛2.jpg",
-    "紫菜清汤辽参.jpg",
-    "红烧肉 (1).jpg",
-    "红烧肉 (2).jpg",
-    "红烧肉 (3).jpg",
-    "红烧肉 (4).jpg",
-    "红烧肉 (5).jpg",
-    "红烧肉 (6).jpg",
-    "红烧鲫鱼.jpg",
-    "红面擦尖.jpg",
-    "美式烤猪排.jpg",
-    "翅丝娃娃菜.jpg",
-    "翅汤回鱼元.jpg",
-    "翡翠夏果雪鱼粒.jpg",
-    "翡翠海宝.jpg",
-    "脆皮炸乳鸽.jpg",
-    "腐竹炖红烧肉.jpg",
-    "舟山烤目鱼 (4).jpg",
-    "花菇焖甲鱼.JPG",
-    "茶树菇滑牛肉.JPG",
-    "茶树菇炖土鸡.jpg",
-    "茶树菇煨排骨煲汤.jpg",
-    "茶树菇煲老鸭汤.jpg",
-    "茶树菇爆爽肉.jpg",
-    "茶香掌中宝.JPG",
-    "荷香蜜汁蒸滑鸡.jpg",
-    "莲花炒血鸭.jpg",
-    "莲藕排骨汤.JPG",
-    "菊花鸡珍.jpg",
-    "菠菜1.JPG",
-    "菠菜滑.JPG",
-    "菱角炒鲜核桃仁.jpg",
-    "萝卜干腊肉r.jpg",
-    "萝卜烧牛腩.jpg",
-    "葱椒鸭胗.JPG",
-    "蒙式烤羊腿jl.jpg",
-    "蒜沫剁椒烤茄子.jpeg",
-    "蒜苔牛鞭花.jpg",
-    "蒜茸蒸刀把圣子王.JPG",
-    "蒜茸蒸龙虾仔.jpg",
-    "蒜蓉粉丝蒸娃娃菜.JPG",
-    "蒜香牛肉饼.jpg",
-    "蒸木瓜.jpg",
-    "蒸-水晶萝卜丝.JPG",
-    "蒸菜-五谷丰登.JPG",
-    "蒸菜-浓汤嫩排.JPG",
-    "蒸菜--肉绍蒸蛋.JPG",
-    "蒸-蒜茸扇贝.JPG",
-    "蒸-蒜茸蒸扇贝.JPG",
-    "蒸-蒜茸蒸鲜鲍.JPG",
-    "虫草捞鱼鱼翅.jpg",
-    "虫草花带子.jpg",
-    "虫草花炖娃娃菜38.jpg",
-    "虫草花肉汁炖鲜灵芝68位.JPG",
-    "虫草花胜瓜蒸盐水桂鱼  68一位.jpg",
-    "蟹粉豆腐.jpg",
-    "蟹黄豆花.JPG",
-    "让豆腐3.jpg",
-    "豆汤肥肠.JPG",
-    "豆皮乌冬面__1.jpg",
-    "豆筋红烧肉.jpg",
-    "豆花牛肉.JPG",
-    "豆角茄子.JPG",
-    "辛辣面.jpg",
-    "辣味脆鸭胗.jpg",
-    "辣子鸡.jpg",
-    "辣子鸡01.jpg",
-    "辣椒萝卜干.jpg",
-    "辣狗肉j.jpg",
-    "过把瘾.jpg",
-    "酒烤鸡腿eer.jpg",
-    "酱墨鱼.jpg",
-    "酱爆双脆.JPG",
-    "酱爆墨鱼枣48元例.jpg",
-    "酱爆澳带.JPG",
-    "酱爆灯尤  78.jpg",
-    "酱爆花枝片.JPG",
-    "酱爆象拔蚌.jpg",
-    "酱爆驼峰皮.jpg",
-    "酱蜜豆炒花枝片.JPG",
-    "酱香烧武昌鱼.jpg",
-    "酱香盘中茄.jpg",
-    "酸辣土豆丝.jpg",
-    "醋椒钳鱼.JPG",
-    "重庆小面 (1).jpg",
-    "重庆小面 (2).jpg",
-    "重庆小面 (3).jpg",
-    "重庆小面 (4).jpg",
-    "重庆小面 (5).jpg",
-    "金牌咸烧白 梅菜扣肉.jpg",
-    "铁板干葱豉鸡32.JPG",
-    "铁板海鲜豆腐.jpg",
-    "铁板烤扇贝1.jpg",
-    "铁板石头烤肉.jpg",
-    "铁板脆皮豆腐.jpg",
-    "铁板茄子烧19元.jpg",
-    "铁板鱿鱼须.jpg",
-    "铁板鱿鱼须.JPG",
-    "铁板黑椒牛柳68元每例.jpg",
-    "长安臊子面  8元碗.jpg",
-    "阁锅面.jpg",
-    "阳光极品汤.jpg",
-    "霸王肘子4.jpg",
-    "霸王钙骨扒银萝.JPG",
-    "面疙瘩.jpg",
-    "面食--川式红烧牛腩面.JPG",
-    "韩国乌冬面.jpg",
-    "韩国杂酱面.jpg",
-    "韩国铁板豆腐.jpg",
-    "韩式 铁板 深海鳕鱼套.jpg",
-    "韩式香烤肉.JPG",
-    "韭菜花炒猪耳朵d.jpg",
-    "韭黄椒油煮鸡汤.jpg",
-    "顶级去骨黑猪扒78元4安士.jpg",
-    "顶级西冷拼鹅肝128元02.jpg",
-    "风味大排.JPG",
-    "飘香糯米骨.jpg",
-    "飘香腰肚丝.jpg",
-    "饺子 (1).jpg",
-    "饺子 (2).jpg",
-    "饺子 (3).jpg",
-    "饺子 (4).jpg",
-    "饺子 (5).jpg",
-    "饺子 (6).jpg",
-    "馕丁炒肉.jpg",
-    "馕包肉.jpg",
-    "香辣大盘鱼.jpg",
-    "香辣烤鱼 (1).jpg",
-    "香辣烤鱼 (2).jpg",
-    "香辣烤鱼 (3).jpg",
-    "香辣烤鱼 (4).jpg",
-    "香辣烤鱼 (5).jpg",
-    "香辣虾 (1).jpg",
-    "香辣虾 (2).jpg",
-    "香辣虾 (3).jpg",
-    "香辣虾 (4).jpg",
-    "香辣虾 (5).jpg",
-    "香辣蟹 (1).jpg",
-    "香辣蟹 (2).jpg",
-    "香辣蟹 (3).jpg",
-    "香辣蟹 (4).jpg",
-    "香辣蟹 (5).jpg",
-    "香辣蟹 (6).jpg",
-    "香辣蟹 (7).jpg",
-    "香辣蟹钳.jpg",
-    "马友咸鱼蒸花肉.JPG",
-    "鱼香肉丝.jpg",
-    "鱼香脆皮茄子 (4).jpg",
-    "鲍汁茄子面0.jpg",
-    "鲍汁鹅掌.jpg",
-    "鲍汁龟裙牛鞭.jpg",
-    "鲜茄排骨煲 (4).jpg",
-    "鲜虾炖豆糕.jpg",
-    "鸡汁水晶虾球.jpg",
-    "麻婆豆腐 (1).jpg",
-    "麻婆豆腐 (2).jpg",
-    "麻婆豆腐 (3).jpg",
-    "麻婆豆腐 (4).jpg",
-    "麻婆豆腐 (5).jpg",
-    "麻婆豆腐 (6).jpg",
-    "麻婆豆腐 (7).jpg",
-    "麻婆豆腐 (8).jpg",
-    "麻花关公牛柳.tif",
-    "麻辣泥鳅.jpg",
-    "麻辣香锅 (1).jpg",
-    "麻辣香锅 (2).jpg",
-    "麻辣香锅 (3).jpg",
-    "麻辣香锅 (4).jpg",
-    "麻辣香锅 (5).jpg",
-    "麻辣香锅 (6).jpg",
-    "麻辣香锅 (7).jpg",
-    "麻辣香锅 (8).JPG",
-    "麻辣香锅 (9).jpg",
-    "黄玉参.jpg",
-    "黄豆焖刀鱼.jpg",
-    "黑松露炖老鸡.jpg",
-    "黑松露碳烤猪松坂.jpg",
-    "黑豆腐.jpg",
-    "龙霸天下.JPG"
-]
+# ===================== 功能开关与参数 =====================
+ENABLE_CARD_UI = True
+DAILY_LIMIT = 15
+RECENT_HISTORY_SIZE = 12
+MAX_MULTI_PICK = 4
+TIMEZONE = "Asia/Shanghai"
 
-# 晚餐菜谱列表（与午餐相同）
-DINNER_FOODS = LUNCH_FOODS
+VALID_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
-# 小吃菜谱列表
-SNACK_FOODS = [
-    "养生开胃果.jpg",
-    "养生桦树泪 (4).jpg",
-    "农家烤南瓜.jpg",
-    "冰冻大枣 (2).jpg",
-    "冰花锅贴.jpg",
-    "冰镇墨鱼仔.jpg",
-    "叉烧烤馍.JPG",
-    "叉烧煎包.JPG",
-    "叉烧酥.JPG",
-    "处理--小吃-虾饺.jpg",
-    "小吃-瓜仁南瓜饼.jpg",
-    "小吃-萝卜糕.JPG",
-    "小吃-鸡汁锅贴.JPG",
-    "小麻花辣酥鸡.jpg",
-    "开胃-秘制法式鹅肝酱.JPG",
-    "御食-烤饭团.JPG",
-    "心心相印寿司.jpg",
-    "汉顿姥姥街的小酥肉38.jpg",
-    "泡椒凤爪d.jpg",
-    "潮州烙饼22元例.jpg",
-    "点心-黄金流沙包.jpg",
-    "烤串1.jpg",
-    "烤培根.jpg",
-    "烤椒小皮蛋.tif",
-    "烤馕.jpg",
-    "百家手撕饼.jpg",
-    "盐锔花生米.jpg",
-    "粒粒脆.jpg",
-    "粽子 (1).jpg",
-    "粽子 (2).jpg",
-    "粽子 (3).jpg",
-    "粽子 (4).jpg",
-    "粽子 (5).jpg",
-    "粽子 (6).jpg",
-    "粽子 (7).jpg",
-    "红枣糯米蒸莲子.jpg",
-    "脆椒鳄鱼肠.JPG",
-    "脆皮玉米粒（香甜）.jpg",
-    "脆皮肠 (2).jpg",
-    "脆皮香蕉鱼卷 (4).jpg",
-    "腊肠.jpg",
-    "腌椒黄豆 (3).jpg",
-    "花仁拌法式鹅肝.JPG",
-    "蛋挞.jpg",
-    "蛋黄酥.JPG",
-    "话梅爽口菜.jpg",
-    "醋味脆笋.JPG",
-    "醒目苦瓜 (2).jpg",
-    "饼子夹肉5元个.JPG",
-    "香椿苗 (3).jpg",
-    "香麻八爪鱼.jpg",
-    "鱼皮角.jpg",
-    "鲜虾萝卜茧 (2).jpg",
-    "黄金黑米糕.jpg"
-]
+# ===================== 菜名清洗规则 =====================
+_PREFIX_RE = re.compile(
+    r"^(?:处理-+|大小吃-|小吃-|点心-+|开胃-|御食-|大热-|热-+|川粤-+|川-|"
+    r"怀旧-+|粤菜-|蒸菜-+|蒸-|面食-+|特制排类-|特色-|特-+)+"
+)
 
-# 获取指定类型的食物列表
-def get_food_list(food_type):
-    """
-    根据食物类型返回对应的食物列表
-    
-    Args:
-        food_type (str): 食物类型，可选值：'breakfast', 'lunch', 'dinner', 'snack'
-    
-    Returns:
-        list: 对应类型的食物列表
-    """
-    food_dict = {
-        'breakfast': BREAKFAST_FOODS,
-        'lunch': LUNCH_FOODS,
-        'dinner': DINNER_FOODS,
-        'snack': SNACK_FOODS
+_SPECIAL_NAME_MAP = {
+    "虫草花鸡扒粥早餐鸡粥": "虫草花鸡扒粥",
+    "果汁煎猪（鸡扒）扒": "果汁煎猪扒",
+    "金牌咸烧白 梅菜扣肉": "金牌梅菜扣肉",
+    "炸鸡腿鸡翅鸡块": "香脆炸鸡拼盘",
+    "牛排猪排羊排": "铁板香煎肉排",
+    "汉顿姥姥街的小酥肉": "香酥小酥肉",
+    "酱爆银鳕鱼赛？蟹": "酱爆银鳕鱼",
+    "韩式 铁板 深海鳕鱼套": "韩式铁板深海鳕鱼",
+    "让豆腐": "客家酿豆腐",
+    "文哈蒸水蛋": "文蛤蒸水蛋",
+    "旦旦面": "担担面",
+    "岐山哨子面": "岐山臊子面",
+    "川酱腊鸭珍": "川酱腊鸭胗",
+    "泡椒鸡珍": "泡椒鸡胗",
+    "菊花鸡珍": "菊花鸡胗",
+    "酱爆灯尤": "酱爆灯笼鱿鱼",
+}
+
+# 猎奇/高端宴席菜品关键词 -> 单独归入 feast 池，不混入日常推荐
+FEAST_KEYWORDS = (
+    "鳄鱼", "桦树泪", "龙霸天下", "一品盛宴", "黄玉参", "燕窝", "鹅肝", "鹿柳",
+    "黑松露", "海参", "辽参", "大连鲍", "鱼翅", "雪蛤", "灵芝", "象拔蚌", "驼峰",
+    "妙龄蛇", "甲鱼", "牛鞭", "龟裙", "狗肉", "国宴", "烤全牛", "旧社会",
+    "康巴汉子", "过把瘾", "阳光极品汤", "翡翠海宝", "南国风情",
+)
+
+# ===================== 精选日常外卖/家常美食 =====================
+# 若本地图库中已有同名（或可匹配）菜品，会自动复用其高清实拍图；
+# 若暂无实拍图，则作为精选日常菜品参与推荐并配以精美餐牌视觉卡片。
+CURATED_EVERYDAY_FOODS: Dict[str, List[Tuple[str, str, str]]] = {
+    # (菜名, 诱人标签, 视觉emoji)
+    "breakfast": [
+        ("豆浆油条", "经典早点", "🥟"),
+        ("煎饼果子", "酥脆饱腹", "🥞"),
+        ("鸡蛋灌饼", "热乎早点", "🫓"),
+        ("肉夹馍", "扎实碳水", "🥙"),
+        ("鲜肉小笼包", "鲜汁爆浆", "🥟"),
+        ("皮蛋瘦肉粥", "暖胃清鲜", "🥣"),
+        ("牛肉煎包", "底脆多汁", "🥟"),
+        ("热干面", "芝麻浓香", "🍜"),
+        ("全麦火腿三明治", "轻食元气", "🥪"),
+        ("鲜肉大包配豆浆", "元气早餐", "🥟"),
+        ("豆花油条", "咸甜皆宜", "🥣"),
+        ("鸡肉卷配美式", "通勤快手", "🌯"),
+    ],
+    "lunch": [
+        ("黄焖鸡米饭", "下饭神器", "🍗"),
+        ("隆江猪脚饭", "软糯销魂", "🍖"),
+        ("沙县拌面扁肉", "经典快餐", "🍜"),
+        ("兰州牛肉拉面", "清汤爽滑", "🍜"),
+        ("柳州螺蛳粉", "酸辣上头", "🍜"),
+        ("杨国福麻辣烫", "自选过瘾", "🍲"),
+        ("照烧鸡排饭", "甜咸鲜嫩", "🍛"),
+        ("日式咖喱猪排饭", "浓香酥脆", "🍛"),
+        ("广式腊味煲仔饭", "锅巴焦香", "🍲"),
+        ("烤肉拌饭", "肉香满碗", "🍚"),
+        ("老坛酸菜鱼", "酸爽开胃", "🐟"),
+        ("番茄肥牛米线", "酸甜浓汤", "🍜"),
+        ("麦当劳双吉套餐", "快乐碳水", "🍔"),
+        ("滑蛋牛肉饭", "嫩滑下饭", "🍚"),
+    ],
+    "dinner": [
+        ("老坛酸菜鱼", "酸爽下饭", "🐟"),
+        ("潮汕牛肉火锅", "鲜嫩涮肉", "🍲"),
+        ("胡椒猪肚鸡", "暖胃鲜汤", "🍲"),
+        ("重庆老火锅", "麻辣过瘾", "🥘"),
+        ("广式腊味煲仔饭", "锅巴焦香", "🍲"),
+        ("日式寿喜锅", "甜鲜暖心", "🍲"),
+        ("韩式部队锅", "芝士拉丝", "🥘"),
+        ("黄焖鸡米饭", "下饭硬菜", "🍗"),
+        ("椰子鸡火锅", "清甜鲜嫩", "🥥"),
+        ("石锅拌饭", "焦香爽口", "🍚"),
+        ("番茄牛腩煲", "软烂入味", "🍲"),
+        ("咖喱鸡肉焗饭", "拉丝浓郁", "🍛"),
+    ],
+    "snack": [
+        ("烤冷面", "街头解馋", "🍢"),
+        ("章鱼小丸子", "外酥里嫩", "🐙"),
+        ("炸鸡配可乐", "快乐源泉", "🍗"),
+        ("港式鸡蛋仔", "外脆内软", "🧇"),
+        ("杨枝甘露", "清爽解腻", "🥭"),
+        ("芋圆烧仙草", "Q弹甜润", "🍧"),
+        ("乐山钵钵鸡", "红油鲜香", "🍢"),
+        ("红糖冰粉", "冰凉解暑", "🍧"),
+        ("焦糖布丁蛋挞", "奶香酥皮", "🥧"),
+        ("芝士厚吐司", "下午茶首选", "🍞"),
+        ("狼牙土豆", "香辣酥软", "🍟"),
+        ("柠檬手打茶配鸡米花", "摸鱼绝配", "🧋"),
+    ],
+    "supper": [
+        ("炭火烧烤配冰啤", "深夜罪恶", "🍢"),
+        ("蒜蓉小龙虾", "夜宵顶流", "🦞"),
+        ("柳州螺蛳粉", "酸辣上头", "🍜"),
+        ("烤冷面加烤肠", "街头灵魂", "🍢"),
+        ("潮汕砂锅海鲜粥", "暖胃夜宵", "🥣"),
+        ("麻辣鸭脖鸭锁骨", "追剧绝配", "🍗"),
+        ("秘制炸鸡翅", "酥脆多汁", "🍗"),
+        ("铁板炒饭", "锅气十足", "🍳"),
+        ("鲜虾云吞面", "深夜慰藉", "🍜"),
+        ("麻辣烫加方便面", "热乎过瘾", "🍲"),
+    ],
+}
+
+# ===================== 餐次元数据与配色 =====================
+MEAL_META: Dict[str, Dict[str, str]] = {
+    "breakfast": {
+        "name": "早餐",
+        "badge": "☀️ 元气早餐推荐",
+        "multi_title": "早餐纠结终结 · 盲盒菜单",
+        "accent": "#E8872E",
+        "accent_soft": "#FFF2E2",
+        "accent_text": "#B3560A",
+        "canvas_bg": "#FBF4EB",
+        "card_bg": "#FFFDF9",
+        "text_main": "#2A1F17",
+        "text_sub": "#7D6857",
+        "dark": "false",
+    },
+    "lunch": {
+        "name": "午餐",
+        "badge": "🌤️ 今日午餐推荐",
+        "multi_title": "午饭纠结终结 · 盲盒菜单",
+        "accent": "#E05A33",
+        "accent_soft": "#FFF0EA",
+        "accent_text": "#B53A18",
+        "canvas_bg": "#F9F1EA",
+        "card_bg": "#FFFDFB",
+        "text_main": "#261B16",
+        "text_sub": "#7A655A",
+        "dark": "false",
+    },
+    "snack": {
+        "name": "下午茶",
+        "badge": "🧋 下午茶 & 解馋小吃",
+        "multi_title": "解馋纠结终结 · 小吃盲盒",
+        "accent": "#C96A4B",
+        "accent_soft": "#FDF0EC",
+        "accent_text": "#9E452A",
+        "canvas_bg": "#F8F0ED",
+        "card_bg": "#FFFEFC",
+        "text_main": "#2B1E1A",
+        "text_sub": "#826A62",
+        "dark": "false",
+    },
+    "dinner": {
+        "name": "晚餐",
+        "badge": "🌇 今日晚餐推荐",
+        "multi_title": "晚饭纠结终结 · 盲盒菜单",
+        "accent": "#C84B31",
+        "accent_soft": "#FCEEE9",
+        "accent_text": "#9C2F1A",
+        "canvas_bg": "#F6EEE9",
+        "card_bg": "#FFFDFB",
+        "text_main": "#231915",
+        "text_sub": "#756058",
+        "dark": "false",
+    },
+    "supper": {
+        "name": "夜宵",
+        "badge": "🌙 深夜食堂推荐",
+        "multi_title": "深夜食堂 · 夜宵盲盒",
+        "accent": "#F5A623",
+        "accent_soft": "#342B22",
+        "accent_text": "#FFD07B",
+        "canvas_bg": "#181519",
+        "card_bg": "#231F26",
+        "text_main": "#F8F3EC",
+        "text_sub": "#B3A6B8",
+        "dark": "true",
+    },
+    "feast": {
+        "name": "宴席大餐",
+        "badge": "👑 奢华宴席彩蛋",
+        "multi_title": "今日大餐 · 豪华盲盒",
+        "accent": "#B8860B",
+        "accent_soft": "#FCF5E3",
+        "accent_text": "#8C6200",
+        "canvas_bg": "#F7F2E8",
+        "card_bg": "#FFFDF8",
+        "text_main": "#241D14",
+        "text_sub": "#7B6D5B",
+        "dark": "false",
+    },
+}
+
+# 凯留（Karyl）美食家短评池
+KARYL_REMARKS: Dict[str, List[str]] = {
+    "breakfast": [
+        "哼，不吃早饭可是会没力气的，快去趁热吃掉吧喵~",
+        "早起第一口就该吃点热乎的！这份我替你挑好了哦。",
+        "别赖床啦，吃完这顿元气满满地开启今天吧！",
+        "看起来就很香呢……要不也顺便给我带一份？",
+    ],
+    "lunch": [
+        "忙了一上午辛苦啦，中午就吃这个犒劳一下自己吧！",
+        "别再盯着外卖软件发呆了，就决定是它了喵~",
+        "光看图片就流口水了……赶紧干饭去吧！",
+        "这顿绝对不踩雷，快去吃饱下午才有力气摸鱼哦~",
+    ],
+    "snack": [
+        "下午三四点最容易嘴馋了，稍微放纵一下也没关系吧~",
+        "工作学习累了就来点小零食充充电喵！",
+        "解馋第一名！配杯冰饮料简直完美~",
+        "偷偷吃点好的，我不会告诉别人你在偷懒的哦。",
+    ],
+    "dinner": [
+        "辛苦一整天啦，晚饭一定要吃得开心满足才行！",
+        "今晚就让这道美味来治愈你的胃吧喵~",
+        "热气腾腾的晚饭最幸福了，快去享用吧！",
+        "闻起来就好香！今天也好好吃饭了呢。",
+    ],
+    "supper": [
+        "大晚上的居然在看吃的……算了，偶尔放纵一次夜宵吧喵！",
+        "深夜食堂开张！热量什么的明天再说啦~",
+        "这个点肚子叫是最难忍的，吃饱了才好睡觉哦。",
+        "夜宵才是灵魂的慰藉，快去安排上吧！",
+    ],
+    "feast": [
+        "哇哦，今天是什么大日子？居然抽到了豪华大餐！",
+        "偶尔奢侈一下也没问题，祝你吃得尽兴喵~",
+    ],
+    "multi": [
+        "给你挑了这几样热门备选，快凭第一直觉选一个吧喵~",
+        "纠结症终结！闭眼从里面挑一个，绝对不会错的！",
+        "每一道看起来都超诱人……选好编号就赶紧出发干饭吧！",
+        "别再问吃什么啦，今天的菜单已经摆在你面前了哦~",
+    ],
+}
+
+# ===================== 菜名清洗与分类 =====================
+def normalize_food_name(filename: str) -> str:
+    """将本地美食文件名清洗为干净、可读的菜品名称。"""
+    stem = os.path.splitext(os.path.basename(filename))[0].strip()
+    stem = _PREFIX_RE.sub("", stem).strip()
+    # 去除末尾括号序号，如 (1) / （6）
+    stem = re.sub(r"\s*[\(（]\s*\d+\s*[\)）]\s*$", "", stem)
+    # 去除末尾价格与单位，如 18元窝 5元碗 / 78元4安士 / 68元每例 / 68一位 / 22元例 / 5元个 / 12位 / 6碗 / 元份
+    stem = re.sub(
+        r"(?:\s*\+?\d*\s*元(?:每?[例份个碗窝位]|\d*安士)?|\s*\d+\s*[一位碗份例个]+)+\s*\d*$",
+        "",
+        stem,
+    )
+    stem = re.sub(r"\s*\+\d+$", "", stem)
+    # 去除末尾残留编号或杂项字母，如 __1 / d2 / eer / jl / d / r / j / 01 / 7
+    stem = re.sub(r"(?:__?\d+|\s+\d+|(?:d\d*|eer|jl|[a-zA-Z])|\d+)$", "", stem)
+    stem = re.sub(r"\s*[\(（]\s*\d+\s*[\)）]\s*$", "", stem)
+    stem = re.sub(r"(?:\s*\d+|[a-zA-Z]+)$", "", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" -_+")
+    if stem in _SPECIAL_NAME_MAP:
+        stem = _SPECIAL_NAME_MAP[stem]
+    return stem
+
+
+def is_feast_dish(name: str) -> bool:
+    return any(kw in name for kw in FEAST_KEYWORDS)
+
+
+def get_dish_tag(name: str, meal_type: str = "lunch") -> str:
+    """根据菜名自动生成简短诱人的风味标签。"""
+    if any(k in name for k in ("麻辣", "剁椒", "泡椒", "香辣", "辣子", "毛血旺", "水煮", "口水", "椒麻", "螺蛳粉")):
+        return "香辣过瘾"
+    if any(k in name for k in ("烤", "串", "铁板", "碳烤", "炭火", "烧烤")):
+        return "焦香炙烤"
+    if any(k in name for k in ("虾", "蟹", "鱼", "鲍", "贝", "鱿鱼", "花甲", "鳗", "鳕鱼", "生蚝", "田螺", "墨鱼")):
+        return "鲜香海味"
+    if any(k in name for k in ("面", "粉", "乌冬", "河粉", "米线", "抄手", "馄饨", "饺子")):
+        return "热乎碳水"
+    if any(k in name for k in ("粥", "汤", "煲", "炖", "煨", "锅")):
+        return "暖胃鲜浓"
+    if any(k in name for k in ("炸", "酥", "脆", "薯", "蛋挞", "春卷", "披萨", "汉堡")):
+        return "香酥脆口"
+    if any(k in name for k in ("包", "饼", "肠粉", "烧麦", "锅贴", "糕", "粽", "油条", "吐司", "三明治")):
+        return "松软饱腹"
+    if any(k in name for k in ("甜", "冰粉", "芋圆", "甘露", "布丁", "木瓜", "水果", "奶茶", "蛋挞")):
+        return "清甜解腻"
+    if any(k in name for k in ("牛", "羊", "排骨", "肘子", "扣肉", "红烧肉", "猪手", "回锅", "东坡", "鸭", "鸡", "鹅")):
+        return "下饭硬菜"
+    fallback = {
+        "breakfast": "元气早餐",
+        "lunch": "今日优选",
+        "snack": "解馋小食",
+        "dinner": "家常美味",
+        "supper": "深夜慰藉",
+        "feast": "奢华佳肴",
     }
-    return food_dict.get(food_type, [])
+    return fallback.get(meal_type, "人气美味")
+
+
+def get_dish_emoji(name: str, meal_type: str = "lunch") -> str:
+    if any(k in name for k in ("面", "粉", "乌冬", "米线")):
+        return "🍜"
+    if any(k in name for k in ("饭", "炒饭", "焗饭", "煲仔")):
+        return "🍛"
+    if any(k in name for k in ("粥", "汤", "豆花")):
+        return "🥣"
+    if any(k in name for k in ("饺", "包", "馄饨", "抄手", "烧麦", "锅贴")):
+        return "🥟"
+    if any(k in name for k in ("烤", "串", "烧烤")):
+        return "🍢"
+    if any(k in name for k in ("虾", "小龙虾")):
+        return "🦞"
+    if any(k in name for k in ("蟹",)):
+        return "🦀"
+    if any(k in name for k in ("鱼",)):
+        return "🐟"
+    if any(k in name for k in ("锅", "煲", "麻辣烫", "炖")):
+        return "🍲"
+    if any(k in name for k in ("披萨",)):
+        return "🍕"
+    if any(k in name for k in ("炸鸡", "鸡", "鸭")):
+        return "🍗"
+    if any(k in name for k in ("牛", "羊", "肉", "排")):
+        return "🥩"
+    if any(k in name for k in ("茶", "甘露", "冰粉", "芋圆")):
+        return "🧋"
+    return "🍽️"
+
+
+def _classify_disk_dish(name: str) -> List[str]:
+    """将本地实拍菜品归类到一个或多个合适的餐次。"""
+    if is_feast_dish(name):
+        return ["feast"]
+
+    meals = set()
+
+    # 早餐关键词
+    if any(
+        k in name
+        for k in (
+            "粥", "包", "饼", "肠粉", "馄饨", "烧麦", "锅贴", "抄手", "豆花",
+            "泡馍", "春卷", "饺子", "饭团", "萝卜糕", "黑米糕", "蒸蛋", "水波蛋",
+            "虾饺", "粽子", "烤馕", "沙拉",
+        )
+    ):
+        meals.add("breakfast")
+
+    # 下午茶/小吃关键词
+    if any(
+        k in name
+        for k in (
+            "酥", "糕", "挞", "春卷", "饼", "沙拉", "凉拌", "凤爪", "卤", "鸭胗",
+            "鸡胗", "玉米", "锅贴", "烧麦", "虾饺", "串", "鱿鱼", "炸鸡", "小酥肉",
+            "肠粉", "粽子", "寿司", "饭团", "话梅", "苦瓜", "花甲", "皮蛋", "田螺",
+            "烤肠", "脆皮肠", "腊肠", "南瓜", "大枣", "开胃果", "墨鱼仔", "八爪鱼",
+            "流沙包", "叉烧包", "生煎包", "灌汤包", "鱼皮角", "萝卜干", "黄豆", "木瓜",
+        )
+    ):
+        meals.add("snack")
+
+    # 夜宵关键词
+    if any(
+        k in name
+        for k in (
+            "烤", "串", "小龙虾", "麻辣", "香辣", "泡椒", "铁板", "鱿鱼", "炸鸡",
+            "披萨", "馄饨", "小面", "拌面", "炒面", "乌冬", "抄手", "粥", "卤",
+            "鸭胗", "鸡胗", "凤爪", "花甲", "田螺", "蟹", "香锅", "锅贴", "煎包",
+            "肠粉", "生煎", "毛血旺", "牛河", "羊排", "羊腿", "羊棒", "大盘鱼",
+            "肥肠", "腰花", "泥鳅", "八爪鱼", "墨鱼", "扇贝", "圣子", "龙虾",
+        )
+    ):
+        meals.add("supper")
+
+    # 午餐/晚餐主菜（排除纯甜品/水果/纯白粥等太轻的早餐小吃）
+    light_only = any(
+        k in name
+        for k in (
+            "水果粥", "南瓜粥", "红薯粥", "红枣", "菠萝粥", "木瓜", "白粥", "八宝粥",
+            "蛋挞", "蛋黄酥", "叉烧酥", "流沙包", "黑米糕", "萝卜糕", "南瓜饼",
+            "开胃果", "冰冻大枣", "话梅", "腌椒黄豆", "香椿苗", "萝卜干",
+        )
+    )
+    if not light_only:
+        meals.add("lunch")
+        meals.add("dinner")
+
+    if not meals:
+        meals.update(("lunch", "dinner"))
+    return sorted(meals)
+
+
+def get_meal_period_by_time(now: Optional[datetime] = None) -> Tuple[str, datetime]:
+    """根据当前 Asia/Shanghai 时间自动判断餐次。"""
+    tz = ZoneInfo(TIMEZONE)
+    dt = now.astimezone(tz) if now is not None else datetime.now(tz)
+    hour = dt.hour
+    if 5 <= hour < 10:
+        return "breakfast", dt
+    if 10 <= hour < 14:
+        return "lunch", dt
+    if 14 <= hour < 17:
+        return "snack", dt
+    if 17 <= hour < 21:
+        return "dinner", dt
+    return "supper", dt
+
+
+# ===================== 食谱库缓存构建 =====================
+_LIB_CACHE: Dict[str, object] = {
+    "img_dir": None,
+    "mtime": None,
+    "by_meal": None,
+    "all_disk": None,
+    "stats": None,
+}
+
+
+def invalidate_food_library_cache() -> None:
+    _LIB_CACHE["mtime"] = None
+
+
+def build_food_library(img_dir: str) -> Dict[str, Dict[str, dict]]:
+    """
+    扫描 img_dir，清洗文件名并按标准化菜名聚合，融合精选日常菜品。
+    返回结构:
+        {
+            "breakfast": {dish_name: {"name": ..., "images": [...], "tag": ..., "emoji": ..., "source": "disk"|"curated"}},
+            "lunch": ...,
+            "dinner": ...,
+            "snack": ...,
+            "supper": ...,
+            "feast": ...,
+        }
+    """
+    try:
+        dir_mtime = os.path.getmtime(img_dir) if os.path.isdir(img_dir) else -1
+    except OSError:
+        dir_mtime = -1
+
+    if (
+        _LIB_CACHE["by_meal"] is not None
+        and _LIB_CACHE["img_dir"] == img_dir
+        and _LIB_CACHE["mtime"] == dir_mtime
+    ):
+        return _LIB_CACHE["by_meal"]  # type: ignore[return-value]
+
+    # 1. 扫描磁盘有效图片，按标准化菜名分组
+    disk_groups: Dict[str, List[str]] = defaultdict(list)
+    if os.path.isdir(img_dir):
+        for fn in sorted(os.listdir(img_dir)):
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in VALID_IMAGE_EXTS:
+                continue
+            full_path = os.path.join(img_dir, fn)
+            if not os.path.isfile(full_path):
+                continue
+            clean_name = normalize_food_name(fn)
+            if not clean_name:
+                continue
+            disk_groups[clean_name].append(fn)
+
+    by_meal: Dict[str, Dict[str, dict]] = {
+        "breakfast": {},
+        "lunch": {},
+        "dinner": {},
+        "snack": {},
+        "supper": {},
+        "feast": {},
+    }
+
+    for dish_name, files in disk_groups.items():
+        meals = _classify_disk_dish(dish_name)
+        for meal in meals:
+            by_meal[meal][dish_name] = {
+                "name": dish_name,
+                "images": list(files),
+                "tag": get_dish_tag(dish_name, meal),
+                "emoji": get_dish_emoji(dish_name, meal),
+                "source": "disk",
+            }
+
+    # 2. 融合精选日常外卖/家常菜品（尽量匹配本地已有实拍图）
+    disk_names = list(disk_groups.keys())
+    for meal, items in CURATED_EVERYDAY_FOODS.items():
+        for dish_name, tag, emoji in items:
+            if dish_name in by_meal[meal]:
+                by_meal[meal][dish_name]["tag"] = tag
+                continue
+            matched_images: List[str] = []
+            if dish_name in disk_groups:
+                matched_images = list(disk_groups[dish_name])
+            else:
+                # 若本地有包含该核心菜名的实拍图（如 "小龙虾" -> "蒜蓉小龙虾"），优先借用
+                for dn in disk_names:
+                    if len(dn) >= 2 and (dn in dish_name or dish_name in dn) and not is_feast_dish(dn):
+                        matched_images = list(disk_groups[dn])
+                        break
+            by_meal[meal][dish_name] = {
+                "name": dish_name,
+                "images": matched_images,
+                "tag": tag,
+                "emoji": emoji,
+                "source": "disk" if matched_images else "curated",
+            }
+
+    _LIB_CACHE["img_dir"] = img_dir
+    _LIB_CACHE["mtime"] = dir_mtime
+    _LIB_CACHE["by_meal"] = by_meal
+    _LIB_CACHE["all_disk"] = disk_groups
+    return by_meal
+
+
+def pick_dishes(
+    meal_type: str,
+    count: int,
+    recent_names: Sequence[str],
+    img_dir: str,
+) -> List[dict]:
+    """
+    从指定餐次中等概率抽取 count 道不重复菜品（避开 recent_names）。
+    每道菜返回一个 dict:
+      {"name", "image_file", "image_path", "tag", "emoji", "source"}
+    """
+    lib = build_food_library(img_dir)
+    pool = lib.get(meal_type) or lib.get("lunch") or {}
+    if not pool:
+        return []
+
+    recent_set = set(recent_names)
+    candidates = [dish for name, dish in pool.items() if name not in recent_set]
+    if len(candidates) < count:
+        # 历史记录占满时，补足其余菜品
+        remaining = [dish for name, dish in pool.items() if name in recent_set]
+        random.shuffle(remaining)
+        candidates.extend(remaining)
+
+    k = max(1, min(count, len(candidates)))
+    chosen = random.sample(candidates, k)
+
+    results = []
+    for dish in chosen:
+        imgs = dish.get("images") or []
+        img_file = random.choice(imgs) if imgs else None
+        img_path = os.path.join(img_dir, img_file) if img_file else None
+        results.append(
+            {
+                "name": dish["name"],
+                "image_file": img_file,
+                "image_path": img_path,
+                "tag": dish["tag"],
+                "emoji": dish["emoji"],
+                "source": dish["source"],
+            }
+        )
+    return results
+
+
+def get_food_list(food_type: str, img_dir: str = "/home/ubuntu/XCW/Hoshino/res/img/foods") -> List[str]:
+    """兼容旧接口：返回指定餐次去重后的代表性图片文件名列表。"""
+    lib = build_food_library(img_dir)
+    pool = lib.get(food_type) or {}
+    return [d["images"][0] for d in pool.values() if d.get("images")]
+

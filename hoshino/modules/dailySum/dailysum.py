@@ -26,7 +26,15 @@ except ImportError:
     PLAYWRIGHT_AVAILABLE = False
 
 from apscheduler.triggers.cron import CronTrigger
-from nonebot import scheduler
+try:
+    from nonebot import scheduler
+except AttributeError:
+    # 如果nonebot.scheduler不存在，创建一个新的scheduler
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    import nonebot
+    if not hasattr(nonebot, 'scheduler'):
+        nonebot.scheduler = AsyncIOScheduler()
+        nonebot.scheduler.start()
 from nonebot.message import MessageSegment
 
 from hoshino import priv, logger, get_bot
@@ -35,6 +43,21 @@ from .logger_helper import log_debug, log_info, log_warning, log_error_msg, log_
 
 # 导入HTML图片日报功能所需函数
 from .test_html_report_2 import init_playwright, get_font_path, preprocess_content, html_to_screenshot
+
+# 导入Gemini客户端（用于周报）
+try:
+    from .gemini_client import GeminiClient
+    if GEMINI_API_KEY:
+        # 使用配置中的模型名称，如果没有配置则使用默认值
+        gemini_model = GEMINI_MODEL if 'GEMINI_MODEL' in dir() else "gemini-1.5-flash"
+        gemini_client = GeminiClient(GEMINI_API_KEY, model=gemini_model)
+        log_info(f"Gemini客户端初始化成功，模型: {gemini_model}")
+    else:
+        gemini_client = None
+        log_warning("Gemini API Key未设置，周报功能将不可用")
+except Exception as e:
+    gemini_client = None
+    log_warning(f"Gemini客户端初始化失败: {str(e)}")
 
 # 初始化Playwright（异步启动）
 async def init_dailysum_playwright():
@@ -46,12 +69,13 @@ async def init_dailysum_playwright():
         log_warning("Playwright未安装，将使用文本方式发送日报")
 
 # 自定义HTML转图片函数
-async def html_to_image(title, content, date_str):
+async def html_to_image(title, content, date_str, group_id=None):
     """
     生成HTML报告并转换为图片
     :param title: 标题
     :param content: 内容
     :param date_str: 日期字符串
+    :param group_id: 群号，用于生成唯一的文件名
     :return: HTML文件路径和图片文件路径的元组
     """
     try:
@@ -111,8 +135,11 @@ async def html_to_image(title, content, date_str):
                 log_error_msg(f"手动替换HTML变量失败: {str(e)}")
                 return None, None
         
-        # 保存HTML文件
-        temp_html_path = os.path.join(DATA_DIR, f"report_{date_str}.html")
+        # 保存HTML文件 - 使用群号和时间戳生成唯一文件名
+        import time
+        timestamp = str(int(time.time() * 1000))  # 毫秒级时间戳
+        file_suffix = f"{group_id}_{timestamp}" if group_id else f"{date_str}_{timestamp}"
+        temp_html_path = os.path.join(DATA_DIR, f"report_{file_suffix}.html")
         with open(temp_html_path, 'w', encoding='utf-8') as f:
             f.write(html_content)
         
@@ -123,8 +150,8 @@ async def html_to_image(title, content, date_str):
             log_warning("初始化Playwright失败，无法生成图片")
             return temp_html_path, None
         
-        # HTML转换为图片
-        temp_img_path = os.path.join(DATA_DIR, f"report_{date_str}.png")
+        # HTML转换为图片 - 使用相同的唯一文件名
+        temp_img_path = os.path.join(DATA_DIR, f"report_{file_suffix}.png")
         if await html_to_screenshot(os.path.abspath(temp_html_path), temp_img_path):
             # 检查生成的图片文件是否合理
             try:
@@ -323,16 +350,16 @@ os.makedirs(LOG_DIR, exist_ok=True)
 
 LOG_PATTERN = r'\[(.*?) nonebot\] INFO: Self: (.*?), Message (.*?) from (.*?)@\[群:(.*?)\]: \'(.*?)\'$'
 
-# 深度学习客户端
-class DeepSeekClient:
+# MiniMax AI 客户端
+class MiniMaxClient:
     def __init__(self, api_key):
         self.api_key = api_key
-        self.base_url = "https://api.deepseek.com/v1/chat/completions"
+        self.base_url = "https://api.minimax.chat/v1/text/chatcompletion_v2"
         self.headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}"
         }
-        log_info(f"DeepSeekClient 初始化完成，API Key: {'已设置' if api_key else '未设置'}")
+        log_info(f"MiniMaxClient 初始化完成，API Key: {'已设置' if api_key else '未设置'}")
         
     async def generate(self, prompt, model=AI_MODEL, temperature=AI_TEMPERATURE, max_retries=3, timeout=120.0):
         log_info(f"开始生成AI摘要，模型: {model}, 温度: {temperature}")
@@ -352,18 +379,33 @@ class DeepSeekClient:
                         headers=self.headers,
                         json={
                             "model": model,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "temperature": temperature
+                            "tokens_to_generate": 4096,
+                            "messages": [{"role": "user", "content": prompt}]
                         },
                         timeout=timeout
                     )
                 
                 if response.status_code == 200:
                     result = response.json()
-                    content = result["choices"][0]["message"]["content"]
-                    log_info(f"AI生成成功，生成内容长度: {len(content)}")
-                    log_debug(f"生成内容前100字符: {content[:100]}...")
-                    return content
+                    log_warning(f"MiniMax API 完整响应: {result}")
+                    # MiniMax API 响应格式: result.choices[0].text
+                    if result.get("choices") and len(result["choices"]) > 0:
+                        choice = result["choices"][0]
+                        log_warning(f"Choice 内容: {choice}")
+                        if "text" in choice:
+                            content = choice["text"]
+                        elif "message" in choice:
+                            content = choice["message"].get("content", "")
+                        else:
+                            log_error_msg(f"Choice 格式未知: {choice}")
+                            content = None
+                        if content:
+                            log_info(f"AI生成成功，生成内容长度: {len(content)}")
+                            log_debug(f"生成内容前100字符: {content[:100]}...")
+                            return content
+                    else:
+                        log_error_msg(f"MiniMax API 响应中没有 choices: {result}")
+                        return None
                 elif response.status_code == 400:
                     # 如果是请求过大的错误，尝试减少输入长度
                     log_warning(f"请求数据过大 (状态码: {response.status_code})，尝试减少输入大小")
@@ -380,7 +422,7 @@ class DeepSeekClient:
                         log_error_msg("无法裁剪提示词，格式不符合预期")
                         return None
                 else:
-                    log_error_msg(f"DeepSeek API调用失败: {response.status_code} {response.text}")
+                    log_error_msg(f"MiniMax API调用失败: {response.status_code} {response.text}")
                     # 如果不是400错误，可能是其他API问题，尝试重试
                     retry_count += 1
                     await asyncio.sleep(2)  # 等待2秒再重试
@@ -389,7 +431,7 @@ class DeepSeekClient:
                 retry_count += 1
                 await asyncio.sleep(2)  # 等待2秒再重试
             except Exception as e:
-                log_error_msg(f"DeepSeek API调用出错: {str(e)}")
+                log_error_msg(f"MiniMax API调用出错: {str(e)}")
                 log_error_msg(traceback.format_exc())
                 retry_count += 1
                 await asyncio.sleep(2)  # 等待2秒再重试
@@ -398,7 +440,7 @@ class DeepSeekClient:
         return None
 
 # AI客户端实例
-ai_client = DeepSeekClient(AI_API_KEY)
+ai_client = MiniMaxClient(MINIMAX_API_KEY)
 
 # 从系统日志获取群聊消息
 @logged
@@ -468,8 +510,17 @@ async def parse_syslog(log_path, start_time=None, end_time=None, target_group=No
                             if end_time and log_time > end_time:
                                 continue
                             
-                            # 群号过滤
-                            if target_group and group_id != target_group:
+                            # 群号过滤（确保都是字符串比较）
+                            group_id_str = str(group_id).strip()
+                            target_group_str = str(target_group).strip() if target_group else None
+                            
+                            # 调试：记录第一个匹配到的群号
+                            if matched_count == 1 and target_group:
+                                log_info(f"目标群号: '{target_group_str}' (类型: {type(target_group_str)})")
+                                log_info(f"解析出的群号: '{group_id_str}' (类型: {type(group_id_str)})")
+                                log_info(f"是否匹配: {group_id_str == target_group_str}")
+                            
+                            if target_group_str and group_id_str != target_group_str:
                                 continue
                             
                             # 解析发送者QQ号
@@ -478,11 +529,11 @@ async def parse_syslog(log_path, start_time=None, end_time=None, target_group=No
                             # 简化CQ码内容
                             simplified_content = simplify_cq_code(content)
                             
-                            # 将消息添加到对应群
-                            if group_id not in group_messages:
-                                group_messages[group_id] = []
+                            # 将消息添加到对应群（使用字符串格式的群号作为key）
+                            if group_id_str not in group_messages:
+                                group_messages[group_id_str] = []
                             
-                            group_messages[group_id].append({
+                            group_messages[group_id_str].append({
                                 'time': log_time.strftime('%Y-%m-%d %H:%M:%S'),
                                 'qq': sender_qq,
                                 'content': simplified_content
@@ -552,18 +603,65 @@ async def save_group_logs(group_messages, date_str):
 async def split_log_files(day_offset=0, target_group=None):
     """
     分割日志文件，提取指定日期的群聊消息
+    优先读取已切割好的JSON文件，避免重复解析
     :param day_offset: 日期偏移，0表示今天，1表示昨天，以此类推
     :param target_group: 目标群号，为None时解析所有群
     """
-    # 计算日期范围
+    # 计算日期范围（按4点分割，与日报统计时间一致）
     now = datetime.now()
     target_date = now - timedelta(days=day_offset)
-    start_time = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0)
-    end_time = datetime(target_date.year, target_date.month, target_date.day, 23, 59, 59)
-    date_str = target_date.strftime('%Y-%m-%d')
+    
+    # 如果是今天（day_offset=0），范围是昨天4点到今天4点
+    # 如果是历史（day_offset>=1），范围是目标日期4点到次日4点
+    if day_offset == 0:
+        start_time = datetime(target_date.year, target_date.month, target_date.day, 4, 0, 0) - timedelta(days=1)
+        end_time = datetime(target_date.year, target_date.month, target_date.day, 4, 0, 0)
+    else:
+        start_time = datetime(target_date.year, target_date.month, target_date.day, 4, 0, 0)
+        end_time = start_time + timedelta(days=1)
+    
+    date_str = start_time.strftime('%Y-%m-%d')
     
     log_info(f"开始分割日志文件，目标日期: {date_str}")
     log_info(f"日期偏移: {day_offset}，时间范围: {start_time} - {end_time}")
+    
+    # 优先检查是否已存在切割好的JSON文件
+    if target_group:
+        # 如果指定了目标群，直接尝试读取该群的JSON
+        json_path = os.path.join(DATA_DIR, f"{target_group}_{date_str}.json")
+        if os.path.exists(json_path):
+            log_info(f"找到已切割的JSON文件: {json_path}，直接加载")
+            try:
+                with open(json_path, 'r', encoding='utf-8') as f:
+                    messages = json.load(f)
+                log_info(f"成功加载群 {target_group} 的聊天记录，共 {len(messages)} 条消息")
+                return {target_group: messages}, date_str
+            except Exception as e:
+                log_warning(f"加载JSON文件失败: {str(e)}，将重新解析日志")
+    else:
+        # 如果没有指定目标群，检查是否有该日期的任何JSON文件
+        json_pattern = f"*_{date_str}.json"
+        json_files = [f for f in os.listdir(DATA_DIR) if f.endswith(f"_{date_str}.json")]
+        if json_files:
+            log_info(f"找到 {len(json_files)} 个已切割的JSON文件，直接加载")
+            group_messages = {}
+            for json_file in json_files:
+                group_id = json_file.replace(f"_{date_str}.json", "")
+                json_path = os.path.join(DATA_DIR, json_file)
+                try:
+                    with open(json_path, 'r', encoding='utf-8') as f:
+                        messages = json.load(f)
+                    group_messages[group_id] = messages
+                    log_info(f"加载群 {group_id}: {len(messages)} 条消息")
+                except Exception as e:
+                    log_warning(f"加载 {json_file} 失败: {str(e)}")
+            
+            if group_messages:
+                log_info(f"成功加载 {len(group_messages)} 个群的聊天记录")
+                return group_messages, date_str
+    
+    # 如果没有找到已切割的JSON，则从日志文件解析
+    log_info("未找到已切割的JSON文件，开始从日志文件解析")
     
     # 选择日志源
     log_source = None
@@ -810,8 +908,8 @@ async def generate_summary(group_id, date_str):
         log_debug(f"聊天记录前200字符: {chat_log[:200]}...")
         
         # 检查API Key
-        if not AI_API_KEY:
-            log_error_msg("DeepSeek API Key未设置，无法生成摘要")
+        if not MINIMAX_API_KEY:
+            log_error_msg("MiniMax API Key未设置，无法生成摘要")
             return None
         
         # 构建提示词
@@ -840,12 +938,13 @@ async def generate_summary(group_id, date_str):
 
 # 生成图片摘要
 @logged
-async def generate_image_summary(title, content, date_str):
+async def generate_image_summary(title, content, date_str, group_id=None):
     """
     将摘要转换为图片
     :param title: 标题
     :param content: 内容
     :param date_str: 日期字符串
+    :param group_id: 群号，用于生成唯一的临时文件
     :return: 图片数据（base64编码）或None
     """
     log_info(f"开始生成图片摘要，日期: {date_str}")
@@ -867,7 +966,7 @@ async def generate_image_summary(title, content, date_str):
             # 增加超时处理
             try:
                 html_path, image_path = await asyncio.wait_for(
-                    html_to_image(title, content, date_str), 
+                    html_to_image(title, content, date_str, group_id), 
                     timeout=60.0  # 60秒超时
                 )
             except asyncio.TimeoutError:
@@ -969,8 +1068,14 @@ async def execute_daily_summary(bot, target_groups=None, day_offset=0, start_hou
     log_info(f"开始执行日报生成，时间范围: {start_time} - {end_time}")
     log_info(f"目标群: {target_groups if target_groups else '所有群'}")
     
-    # 分割日志文件
-    group_messages, _ = await split_log_files(day_offset)
+    # 分割日志文件（如果只有一个目标群，只切割该群以提升性能）
+    if target_groups and len(target_groups) == 1:
+        target_group = target_groups[0]
+        log_info(f"只切割目标群 {target_group} 的日志")
+        group_messages, _ = await split_log_files(day_offset, target_group)
+    else:
+        # 切割所有群的日志
+        group_messages, _ = await split_log_files(day_offset)
     
     if not group_messages:
         log_warning(f"没有找到任何群的聊天记录，无法生成日报")
@@ -1026,7 +1131,7 @@ async def execute_daily_summary(bot, target_groups=None, day_offset=0, start_hou
                 # 使用传统HTML转图片功能
                 if PLAYWRIGHT_AVAILABLE:
                     log_info(f"使用传统HTML转图片功能生成日报...")
-                    image_data = await generate_image_summary(title, summary, date_str)
+                    image_data = await generate_image_summary(title, summary, date_str, group_id)
                     # 增加日志，确认图片数据是否正确
                     if image_data:
                         log_info(f"图片生成成功，大小: {len(image_data)/1024:.2f} KB")
@@ -1035,14 +1140,21 @@ async def execute_daily_summary(bot, target_groups=None, day_offset=0, start_hou
                 else:
                     log_warning("Playwright不可用，使用文本方式发送")
                 
+                # 无论图片是否生成成功，都先发送文本版（作为兜底和备份）
+                log_info(f"正在向群 {group_id} 发送文本日报...")
+                message_to_send = f"【{date_str} 群聊日报】\n{message_prefix}{summary}"
+                try:
+                    await bot.send_group_msg(
+                        group_id=int(group_id),
+                        message=message_to_send
+                    )
+                    log_info(f"成功向群 {group_id} 发送文本日报")
+                except Exception as e:
+                    log_warning(f"向群 {group_id} 发送文本日报失败: {str(e)}")
+
                 # 如果图片生成成功，则发送图片
                 if image_data and len(image_data) > 1000:  # 确保图片有足够的大小，不是空白图片
                     log_info(f"准备向群 {group_id} 发送图片日报...")
-                    # 发送前缀消息
-                    await bot.send_group_msg(
-                        group_id=int(group_id),
-                        message=f"【{date_str} 群聊日报】\n{message_prefix.rstrip()}"
-                    )
                     # 转换为base64发送图片
                     b64_str = base64.b64encode(image_data).decode()
                     await bot.send_group_msg(
@@ -1051,14 +1163,9 @@ async def execute_daily_summary(bot, target_groups=None, day_offset=0, start_hou
                     )
                     log_info(f"成功向群 {group_id} 发送图片日报")
                 else:
-                    # 如果图片生成失败，发送文本版
-                    log_info(f"图片生成失败或过小，向群 {group_id} 发送文本日报...")
-                    message_to_send = f"【{date_str} 群聊日报】\n{message_prefix}{summary}"
-                    await bot.send_group_msg(
-                        group_id=int(group_id),
-                        message=message_to_send
-                    )
-                    log_info(f"成功向群 {group_id} 发送文本日报")
+                    # 图片失败，但文本已经发过了，这里只记录日志
+                    log_warning(f"图片生成失败或过小，群 {group_id} 仅能看到文本日报")
+                
                 return True
             except Exception as e:
                 log_error_msg(f"向群 {group_id} 发送日报出错: {str(e)}")
@@ -1169,7 +1276,7 @@ async def manual_summary(bot, ev, day_offset=0, target_group=None):
         # 使用传统HTML转图片功能
         if PLAYWRIGHT_AVAILABLE:
             log_info(f"使用传统HTML转图片功能生成日报...")
-            image_data = await generate_image_summary(title, summary, date_str)
+            image_data = await generate_image_summary(title, summary, date_str, target_group)
             # 增加日志，确认图片数据是否正确
             if image_data:
                 log_info(f"图片生成成功，大小: {len(image_data)/1024:.2f} KB")
@@ -1241,6 +1348,25 @@ async def backup_logs():
             log_info(f"成功解析并保存了 {len(group_messages)} 个群的聊天记录")
         else:
             log_warning(f"没有从备份日志中解析到任何群聊消息")
+        
+        # 清理旧的日志文件，只保留前一天的
+        log_info("开始清理旧的日志文件...")
+        yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
+        
+        # 遍历 logs 目录，删除不是今天和昨天的日志文件
+        for filename in os.listdir(LOG_DIR):
+            if filename.startswith('run_log_') and filename.endswith('.log'):
+                # 提取日期部分
+                try:
+                    file_date = filename.replace('run_log_', '').replace('.log', '')
+                    if file_date != today and file_date != yesterday:
+                        old_log_path = os.path.join(LOG_DIR, filename)
+                        os.remove(old_log_path)
+                        log_info(f"已删除旧日志文件: {filename}")
+                except Exception as e:
+                    log_warning(f"删除旧日志文件 {filename} 失败: {str(e)}")
+        
+        log_info("旧日志清理完成")
             
     except Exception as e:
         log_error_msg(f"备份日志文件出错: {str(e)}")
@@ -1430,10 +1556,6 @@ def start_scheduler(sv=None):
     
     log_info("启动日报定时器...")
     
-    # 初始化Playwright
-    loop = asyncio.get_event_loop()
-    loop.create_task(init_dailysum_playwright())
-    
     # 设置日报发送定时任务
     if ENABLE_SCHEDULER:
         @scheduler.scheduled_job(
@@ -1511,4 +1633,4 @@ async def load_group_config():
         return True
     except Exception as e:
         log_error_msg(f"加载群配置失败: {str(e)}")
-        return False 
+        return False

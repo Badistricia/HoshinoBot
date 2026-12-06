@@ -5,10 +5,10 @@
 
 # hoshino监听的端口与ip
 PORT = 8081
-HOST = '127.0.0.1'          # 本地部署使用此条配置（QQ客户端和bot端运行在同一台计算机）
-# HOST = '0.0.0.0'          # 开放公网访问使用此条配置（不安全）
+# HOST = '127.0.0.1'          # 本地部署使用此条配置（QQ客户端和bot端运行在同一台计算机）
+HOST = '0.0.0.0'          # 开放公网访问使用此条配置（不安全）
 
-DEBUG = True               # 调试模式
+DEBUG = False               # 调试模式
 
 BLACK_LIST = [1974906693]   # 黑名单，权限为 BLACK = -999
 WHITE_LIST = []             # 白名单，权限为 WHITE = 51
@@ -44,53 +44,37 @@ RES_URL = 'http://127.0.0.1:5000/static/'
 
 
 MODULES_ON = {
+    'yobot',
     'botmanage',
     'dice',
     'groupmaster', #群聊基础功能
-    'hourcall', #报时功能
-    'kancolle', #舰娘的远征
-    'mikan', #蜜柑订阅番剧
-    'pcrclanbattle',
     'priconne',
     'picfinder',
-    #'setu',
-    #'translate',
-    #'twitter-v2',
-    # 'test',    #测试下看看
-
-
-
-
     'reload',#重启
     'hiumsentences',#网抑云语录
-    # 'generator',#营销文生成等五个小功能
     'eqa',#问答功能2
     'fake_news',
     'russian',#俄罗斯轮盘赌
-    # 'picapi',#自定义拉取图片
-    #'bilisearchspider',#b站订阅,
-    # 'image_generate',#取代原image
     'memberguess',#猜群友头像
     'portune',#运势插件
-    'pcr_calendar',#全服务器通用日历表，关键词为日历
     'xcw',#数个插件的混合，需要xcw资源包配合链接：https://pan.baidu.com/s/1tb0skZTs8NSHYZ-Tm3Cs0w 提取码：2333
     'revgif',#GIF图倒放
 
     'whattoeat',
     'fucking_crazy_thursday',
-
-    #'travelpolicy_HoshinoBot', #出行政策
     'pcr_calculator_plus',
     'dailynews',
     'yaowoyizhi',
     'dailywife',
     'custom',
     'pokemon_whois',
-    # 'aoe4_watcher_bot',
-    # 'aoe_test',
     'dailySum',
     "bilisummary",
-    'aichat'
+    'xsummary',
+    'music',
+    # 'aichat',
+    # 'chatsentinel',
+    # 'todo_list'
 
 
 }

@@ -1,12 +1,14 @@
 import os
 import re
-import asyncio
 from hoshino import Service
-from hoshino.typing import CQEvent
-from .bilibili_api import extract_video_id_async, get_video_info, get_video_subtitle, load_cookies
+from hoshino.typing import CQEvent, MessageSegment
+from . import config
+from .bilibili_api import extract_video_id_async, get_video_comments, get_video_info, get_video_subtitle, get_video_hot_comments, load_cookies
 from .ai_summary import generate_summary
+from .hot_comments_renderer import render_hot_comments_image
+from .video_downloader import VideoDownloader
 
-sv = Service('bilisummary', help_='B站视频解析和摘要\n自动识别B站链接（包括小程序）发送基本信息\n回复"B站解析"或"AI总结"可获取AI摘要', enable_on_default=True)
+sv = Service('bilisummary', help_='B站视频解析和摘要\n自动识别B站链接（包括小程序）发送基本信息\n5分钟以内短视频自动下载\n回复"B站解析"或"AI总结"可获取AI摘要', enable_on_default=True)
 
 # B站链接正则表达式
 BILIBILI_URL_PATTERN = re.compile(
@@ -100,6 +102,116 @@ def extract_miniprogram_bilibili_url(msg):
     
     return None
 
+def format_duration(duration):
+    """把秒数转换为时长文本。"""
+    duration = int(duration or 0)
+    minutes = duration // 60
+    seconds = duration % 60
+    if minutes >= 60:
+        hours = minutes // 60
+        minutes = minutes % 60
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes}:{seconds:02d}"
+
+async def send_hot_comments_image(bot, ev: CQEvent, video_info, cookies):
+    """获取并发送视频信息和热门评论图片。"""
+    if not getattr(config, 'ENABLE_HOT_COMMENTS', True):
+        return
+
+    try:
+        comments = []
+        comment_status = ''
+        result = await get_video_hot_comments(
+            video_info,
+            cookies=cookies,
+            limit=getattr(config, 'HOT_COMMENTS_LIMIT', 10),
+        )
+        if not result.get('ok'):
+            sv.logger.info(f"热门评论获取失败: {result.get('message')}")
+            comment_status = result.get('message') or '评论暂不可用'
+        else:
+            comments = result.get('comments') or []
+
+        image_path = await render_hot_comments_image(video_info, comments, comment_status=comment_status)
+        if not image_path:
+            sv.logger.warning("视频信息评论图片生成失败")
+            if not getattr(config, 'HOT_COMMENTS_FAIL_SILENTLY', True):
+                await bot.send(ev, "视频信息图片生成失败")
+            return
+
+        image_uri = image_path.replace(os.sep, '/')
+        await bot.send(ev, MessageSegment.image(f"file:///{image_uri}"))
+    except Exception as e:
+        sv.logger.error(f"发送热门评论图片失败: {e}")
+        if not getattr(config, 'HOT_COMMENTS_FAIL_SILENTLY', True):
+            await bot.send(ev, f"热门评论图片发送失败: {e}")
+
+async def auto_download_short_video(bot, ev: CQEvent, video_id: str, title: str, duration_str: str):
+    """自动下载短视频的辅助函数"""
+    try:
+        # 检查工具可用性
+        tools = video_downloader.check_tools()
+        if (not tools['bbdown'] and not tools['ytdlp']) or not tools['ffmpeg']:
+            missing_tools = []
+            if not tools['bbdown'] and not tools['ytdlp']:
+                missing_tools.append('yt-dlp/BBDown')
+            if not tools['ffmpeg']:
+                missing_tools.append('FFmpeg')
+            
+            await bot.send(ev, f'💡 检测到短视频（{duration_str}），但缺少下载工具：{", ".join(missing_tools)}\n发送"视频下载帮助"查看安装指南')
+            return
+        
+        
+        # 查找cookies文件路径
+        cookies_path = None
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        possible_cookies_paths = [
+            os.path.join(current_dir, 'cookies.txt'),
+            os.path.join(current_dir, 'cookie.txt'),
+            'cookies.txt',
+            'cookie.txt'
+        ]
+        
+        for path in possible_cookies_paths:
+            if os.path.exists(path):
+                cookies_path = path
+                break
+        
+        # 处理视频
+        result = await video_downloader.process_short_video(
+            video_id, 
+            target_size_mb=10,  # 目标10MB
+            cookies_path=cookies_path
+        )
+        
+        if isinstance(result, tuple) and len(result) == 2:
+            video_file, message = result
+            
+            if video_file and os.path.exists(video_file):
+                # 发送视频文件
+                file_size_mb = os.path.getsize(video_file) / (1024 * 1024)
+                
+                # 构建CQ码发送视频
+                video_msg = MessageSegment.video(f"file:///{video_file}")
+                
+                # 发送视频消息
+                await bot.send(ev, video_msg)
+                
+                # 清理临时文件
+                try:
+                    temp_dir = os.path.dirname(video_file)
+                    video_downloader.cleanup_temp_files(temp_dir)
+                except Exception as cleanup_error:
+                    sv.logger.error(f'清理临时文件失败: {cleanup_error}')
+            else:
+                await bot.send(ev, f'❌ 短视频处理失败: {message}')
+        else:
+            await bot.send(ev, '❌ 短视频处理过程中发生未知错误')
+            
+    except Exception as process_error:
+        sv.logger.error(f'自动下载短视频失败: {process_error}')
+        await bot.send(ev, f'❌ 自动下载短视频失败: {str(process_error)}')
+
 # 监听所有群消息，检测B站链接
 @sv.on_message('group')
 async def auto_bilibili_parse(bot, ev: CQEvent):
@@ -115,10 +227,8 @@ async def auto_bilibili_parse(bot, ev: CQEvent):
     
     # 检查是否包含B站链接（普通链接或小程序）
     video_id = None
-    is_miniprogram = False
-    
     # 先检查普通B站链接
-    if BILIBILI_URL_PATTERN.search(plain_msg):
+    if BILIBILI_URL_PATTERN.search(plain_msg) or 'b23.tv' in plain_msg:
         video_id = await extract_video_id_async(plain_msg)
     
     # 如果没有找到普通链接，检查小程序
@@ -126,75 +236,66 @@ async def auto_bilibili_parse(bot, ev: CQEvent):
         miniprogram_url = extract_miniprogram_bilibili_url(msg)
         if miniprogram_url:
             video_id = await extract_video_id_async(miniprogram_url)
-            is_miniprogram = True
     
     if not video_id:
         return
-    
+
     try:
         # 尝试加载cookies
         cookies = load_cookies()
         if not cookies:
-            # 如果没有cookies，提示用户登录
             await bot.send(ev, '检测到B站链接，但未登录B站账号。\n发送"b站设置cookie"手动设置Cookie（推荐），或发送"b站帮助"查看使用说明。')
             return
-        
+
         # 获取视频信息
         video_info = await get_video_info(video_id, cookies)
         if not video_info:
             await bot.send(ev, '获取视频信息失败，可能需要重新登录B站账号')
             return
-        
-        # 获取视频基本信息
+
         title = video_info.get('title', '未知标题')
-        author = video_info.get('owner', {}).get('name', '未知UP主')
         duration = video_info.get('duration', 0)
-        desc = video_info.get('desc', '')[:50] + '...' if len(video_info.get('desc', '')) > 50 else video_info.get('desc', '')
-        bvid = video_info.get('bvid', '')
-        video_url = f"https://www.bilibili.com/video/{bvid}"
-        
-        # 获取统计信息
-        stat = video_info.get('stat', {})
-        view = stat.get('view', 0)  # 播放量
-        like = stat.get('like', 0)  # 点赞数
-        coin = stat.get('coin', 0)  # 投币数
-        favorite = stat.get('favorite', 0)  # 收藏数
-        danmaku = stat.get('danmaku', 0)  # 弹幕数
-        
-        # 获取视频分区信息
-        tname = video_info.get('tname', '未知分区')
-        
-        # 格式化数字
-        def format_number(num):
-            if num >= 10000:
-                return f"{num/10000:.1f}万"
-            return str(num)
-        
-        # 转换时长格式
-        minutes = duration // 60
-        seconds = duration % 60
-        duration_str = f"{minutes}:{seconds:02d}"
-        if minutes >= 60:
-            hours = minutes // 60
-            minutes = minutes % 60
-            duration_str = f"{hours}:{minutes:02d}:{seconds:02d}"
-        
-        # 构建视频基本信息文本（不包含AI摘要）
-        response = f"📺 {title}\n"
-        response += f"👤 UP主: {author}\n"
-        response += f"📂 分区: {tname}\n"
-        response += f"⏱️ 时长: {duration_str}\n"
-        response += f"👀 播放: {format_number(view)} | 👍 点赞: {format_number(like)} | 💬 弹幕: {format_number(danmaku)}\n"
-        if desc:
-            response += f"📝 简介: {desc}\n"
-        response += f"🔗 链接: {video_url}\n\n"
-        
-        # 发送视频基本信息
-        await bot.send(ev, response)
-        
+        duration_str = format_duration(duration)
+
+        # 自动发送视频信息和热门评论整合图片，失败不影响后续短视频下载
+        await send_hot_comments_image(bot, ev, video_info, cookies)
+
+        # 检查是否为短视频（5分钟以内），自动下载
+        if duration <= 300:
+            await auto_download_short_video(bot, ev, video_id, title, duration_str)
+
     except Exception as e:
         sv.logger.error(f'解析B站链接失败: {str(e)}')
         await bot.send(ev, f'解析B站链接失败: {str(e)}')
+
+# 定时清理临时视频文件（每天凌晨4:00执行）
+@sv.scheduled_job('cron', hour='4', minute='0')
+async def scheduled_temp_cleanup():
+    """每日凌晨4点清理临时视频文件"""
+    import shutil
+    try:
+        # 获取temp_videos目录路径
+        temp_dir = os.path.join(os.path.dirname(__file__), 'temp_videos')
+        
+        if os.path.exists(temp_dir):
+            # 删除整个目录并重新创建
+            shutil.rmtree(temp_dir)
+            os.makedirs(temp_dir, exist_ok=True)
+            sv.logger.info(f'已清理临时视频目录: {temp_dir}')
+            
+            # 同时也尝试清理 video_downloader.py 中可能使用的临时目录（如果有的话）
+            # 这里假设主要是 temp_videos 占用空间
+    except Exception as e:
+        sv.logger.error(f'清理临时视频目录失败: {e}')
+
+    try:
+        comments_dir = os.path.join(os.path.dirname(__file__), 'temp_comments')
+        if os.path.exists(comments_dir):
+            shutil.rmtree(comments_dir)
+            os.makedirs(comments_dir, exist_ok=True)
+            sv.logger.info(f'已清理临时评论图片目录: {comments_dir}')
+    except Exception as e:
+        sv.logger.error(f'清理临时评论图片目录失败: {e}')
 
 @sv.on_keyword(('B站解析', 'b站解析', 'AI总结', 'ai总结', '总结', '摘要'))
 async def bilibili_summary_reply(bot, ev: CQEvent):
@@ -223,7 +324,7 @@ async def bilibili_summary_reply(bot, ev: CQEvent):
         video_id = None
         
         # 先检查普通B站链接
-        if BILIBILI_URL_PATTERN.search(reply_plain_content):
+        if BILIBILI_URL_PATTERN.search(reply_plain_content) or 'b23.tv' in reply_plain_content:
             video_id = await extract_video_id_async(reply_plain_content)
         
         # 如果没有找到普通链接，检查小程序
@@ -247,9 +348,10 @@ async def bilibili_summary_reply(bot, ev: CQEvent):
             return
         
         subtitle_text = await get_video_subtitle(video_id, cookies)
+        comments_text = await get_video_comments(video_info, cookies)
         
         # 生成摘要
-        summary = await generate_summary(video_info, subtitle_text)
+        summary = await generate_summary(video_info, subtitle_text, comments=comments_text)
         
         if summary:
             # 格式化输出
@@ -307,9 +409,10 @@ async def bilibili_summary_command(bot, ev: CQEvent):
         
         # 获取字幕
         subtitle_text = await get_video_subtitle(video_id, cookies)
+        comments_text = await get_video_comments(video_info, cookies)
         
         # 生成摘要
-        summary = await generate_summary(video_info, subtitle_text)
+        summary = await generate_summary(video_info, subtitle_text, comments=comments_text)
         
         if summary:
             # 格式化输出
@@ -447,5 +550,153 @@ async def bilibili_help_command(bot, ev: CQEvent):
 • 回复视频消息并发送"B站解析"或"AI总结"获取详细摘要
 • 支持BV号、AV号和各种B站链接格式
 • 支持QQ小程序分享的B站视频链接"""
+    
+    await bot.send(ev, help_text)
+
+# 创建全局视频下载器实例
+video_downloader = VideoDownloader()
+
+@sv.on_keyword(('下载视频', '视频下载', '下载'))
+async def video_download_handler(bot, ev: CQEvent):
+    """处理视频下载请求"""
+    # 检查是否为回复消息
+    if not hasattr(ev.message, 'reply') or not ev.message.reply:
+        await bot.send(ev, '请回复包含B站链接的消息并发送"下载视频"')
+        return
+    
+    try:
+        # 获取被回复的消息内容
+        reply_msg = str(ev.message.reply.message).strip()
+        plain_reply_msg = str(ev.message.reply.message.extract_plain_text()).strip()
+        
+        # 移除可能的markdown格式符号
+        plain_reply_msg = plain_reply_msg.strip('`').strip()
+        if plain_reply_msg.startswith('`') and plain_reply_msg.endswith('`'):
+            plain_reply_msg = plain_reply_msg[1:-1].strip()
+        
+        # 提取视频ID
+        video_id = None
+        
+        # 先检查普通B站链接
+        if BILIBILI_URL_PATTERN.search(plain_reply_msg):
+            video_id = await extract_video_id_async(plain_reply_msg)
+        
+        # 如果没有找到普通链接，检查小程序
+        if not video_id:
+            miniprogram_url = extract_miniprogram_bilibili_url(reply_msg)
+            if miniprogram_url:
+                video_id = await extract_video_id_async(miniprogram_url)
+        
+        if not video_id:
+            await bot.send(ev, '未在回复的消息中找到B站视频链接')
+            return
+        
+        # 检查工具可用性
+        tools = video_downloader.check_tools()
+        if (not tools['bbdown'] and not tools['ytdlp']) or not tools['ffmpeg']:
+            missing_tools = []
+            if not tools['bbdown'] and not tools['ytdlp']:
+                missing_tools.append('yt-dlp/BBDown')
+            if not tools['ffmpeg']:
+                missing_tools.append('FFmpeg')
+            
+            await bot.send(ev, f'视频下载功能需要安装以下工具：{", ".join(missing_tools)}\n发送"视频下载帮助"查看安装指南')
+            return
+        
+        # 发送处理中提示
+        await bot.send(ev, '🎬 开始处理视频，请稍候...')
+        
+        # 获取视频信息以检查时长
+        cookies = load_cookies()
+        if not cookies:
+            await bot.send(ev, '需要先设置B站Cookie才能下载视频\n发送"b站设置cookie"进行设置')
+            return
+        
+        video_info = await get_video_info(video_id, cookies)
+        if not video_info:
+            await bot.send(ev, '获取视频信息失败，请检查Cookie是否有效')
+            return
+        
+        duration = video_info.get('duration', 0)
+        title = video_info.get('title', '未知标题')
+        
+        # 检查视频时长
+        if duration > 300:  # 5分钟
+            minutes = duration // 60
+            await bot.send(ev, f'视频时长 {minutes} 分钟，超过5分钟限制，无法下载')
+            return
+        
+        # 处理视频下载和压缩
+        try:
+            # 查找cookies文件路径
+            cookies_path = None
+            current_dir = os.path.dirname(os.path.abspath(__file__))
+            possible_cookies_paths = [
+                os.path.join(current_dir, 'cookies.txt'),
+                os.path.join(current_dir, 'cookie.txt'),
+                'cookies.txt',
+                'cookie.txt'
+            ]
+            
+            for path in possible_cookies_paths:
+                if os.path.exists(path):
+                    cookies_path = path
+                    break
+            
+            # 处理视频
+            result = await video_downloader.process_short_video(
+                video_id, 
+                target_size_mb=10,  # 目标10MB
+                cookies_path=cookies_path
+            )
+            
+            if isinstance(result, tuple) and len(result) == 2:
+                video_file, message = result
+                
+                if video_file and os.path.exists(video_file):
+                    # 发送视频文件
+                    file_size_mb = os.path.getsize(video_file) / (1024 * 1024)
+                    
+                    # 构建CQ码发送视频
+                    video_msg = MessageSegment.video(f"file:///{video_file}")
+                    
+                    await bot.send(ev, f'✅ 视频下载完成！\n📺 {title}\n📁 文件大小: {file_size_mb:.2f}MB')
+                    await bot.send(ev, video_msg)
+                    
+                    # 清理临时文件
+                    try:
+                        temp_dir = os.path.dirname(video_file)
+                        video_downloader.cleanup_temp_files(temp_dir)
+                    except Exception as cleanup_error:
+                        sv.logger.error(f'清理临时文件失败: {cleanup_error}')
+                else:
+                    await bot.send(ev, f'❌ 视频处理失败: {message}')
+            else:
+                await bot.send(ev, '❌ 视频处理过程中发生未知错误')
+                
+        except Exception as process_error:
+            sv.logger.error(f'视频处理失败: {process_error}')
+            await bot.send(ev, f'❌ 视频处理失败: {str(process_error)}')
+        
+    except Exception as e:
+        sv.logger.error(f'视频下载处理失败: {str(e)}')
+        await bot.send(ev, f'处理视频下载请求时发生错误: {str(e)}')
+
+@sv.on_fullmatch(('视频下载帮助', '下载帮助', 'bbdown帮助'))
+async def video_download_help_command(bot, ev: CQEvent):
+    """视频下载功能帮助"""
+    help_text = video_downloader.get_installation_guide()
+    help_text += "\n\n📖 使用方法：\n"
+    help_text += "🔸 自动下载（推荐）：\n"
+    help_text += "  • 直接发送包含B站链接的消息\n"
+    help_text += "  • 5分钟以内的短视频会自动下载\n\n"
+    help_text += "🔸 手动下载：\n"
+    help_text += "  • 回复包含B站链接的消息并发送\"下载视频\"\n"
+    help_text += "  • 适用于需要手动控制的情况\n\n"
+    help_text += "⚠️ 注意事项：\n"
+    help_text += "• 仅支持5分钟以内的短视频\n"
+    help_text += "• 需要先设置B站Cookie\n"
+    help_text += "• 视频会被压缩到10MB以内\n"
+    help_text += "• 处理时间取决于视频大小和网络状况"
     
     await bot.send(ev, help_text)

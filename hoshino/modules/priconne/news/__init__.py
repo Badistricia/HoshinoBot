@@ -2,7 +2,7 @@ from hoshino import Service, util
 from .spider import *
 
 # svtw = Service('pcr-news-tw', bundle='pcr订阅', help_='台服官网新闻')
-svbl = Service('pcr-news-bili', bundle='pcr订阅', help_='B服官网新闻')
+svbl = Service('pcr-news-bili', enable_on_default=False, bundle='pcr订阅', help_='B服官网新闻')
 # svjp = Service('pcr-news-jp', bundle='pcr订阅', help_='日服官网新闻')
 
 async def news_poller(spider:BaseSpider, sv:Service, TAG):

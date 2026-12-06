@@ -1,114 +1,160 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# --- 配置区 START ---
-APP_NAME="My Python Application"        # 应用名称，用于友好的提示信息
-PYTHON_SCRIPT="run.py"                   # 要运行的 Python 脚本
-PORT_TO_CHECK=8081                       # 需要检查和管理的端口
-# --- 配置区 END ---
+# --- 基础配置 ---
+APP_NAME="HoshinoBot (凯留 + Yobot)"
+SERVICE_NAME="hoshino.service"
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PYTHON_BIN="/root/.pyenv/versions/3.11.8/bin/python"
+PYTHON_SCRIPT="run.py"
+PORT=8081
 
-LOG_FILE="app.log"                       # 日志文件路径
-
-# --- 函数定义 START ---
-
-# 检查端口是否被占用
-is_port_in_use() {
-    sudo netstat -tuln | grep ":$1\s" | grep "LISTEN" > /dev/null
-    return $?
-}
-
-# 杀死占用指定端口的进程
-kill_process_on_port() {
-    echo "端口 $1 正在被占用，尝试查找并杀死相关进程..."
-    # 查找占用端口的进程ID
-    PID=$(sudo lsof -t -i :$1)
-
-    if [ -z "$PID" ]; then
-        echo "未找到占用端口 $1 的进程ID。可能需要手动检查或权限不足。"
-        return 1
-    else
-        echo "找到占用端口 $1 的进程ID: $PID"
-        sudo kill -9 $PID
-        if [ $? -eq 0 ]; then
-            echo "进程 $PID 已强制终止。"
-            sleep 1 # 等待系统释放端口
-            return 0
-        else
-            echo "无法终止进程 $PID。可能需要root权限或手动干预。"
-            return 1
-        fi
-    fi
-}
-
-# 启动应用
-start_app() {
-    if [ "$1" == "background" ]; then
-        echo "----------------------------------------------------"
-        echo "在后台启动 $APP_NAME... 日志输出到 $LOG_FILE"
-        echo "您可以运行 'tail -f $LOG_FILE' 查看日志。"
-        echo "----------------------------------------------------"
-        nohup python $PYTHON_SCRIPT > $LOG_FILE 2>&1 &
-        if [ $? -eq 0 ]; then
-            echo "$APP_NAME 已在后台成功启动。PID: $!"
-        else
-            echo "后台启动 $APP_NAME 失败。"
-        fi
-    else
-        echo "----------------------------------------------------"
-        echo "在前台启动 $APP_NAME... 日志将直接输出到当前终端"
-        echo "按 Ctrl+C 终止应用。"
-        echo "----------------------------------------------------"
-        python $PYTHON_SCRIPT
-        if [ $? -eq 0 ]; then
-            echo "$APP_NAME 已停止。"
-        else
-            echo "前台启动 $APP_NAME 失败或异常退出。"
-        fi
-    fi
-}
-
-# --- 函数定义 END ---
-
-
-echo "--- $APP_NAME 启动脚本 ---"
-
-# 检查端口是否被占用
-if is_port_in_use $PORT_TO_CHECK; then
-    echo "警告：端口 $PORT_TO_CHECK 正在被占用。"
-    read -p "是否尝试关闭占用端口的应用程序？(y/n): " confirm_kill
-    if [[ "$confirm_kill" =~ ^[Yy]$ ]]; then
-        if kill_process_on_port $PORT_TO_CHECK; then
-            echo "端口 $PORT_TO_CHECK 已成功释放。"
-        else
-            echo "无法释放端口 $PORT_TO_CHECK。请手动检查并解决问题后重试。"
-            exit 1 # 退出脚本
-        fi
-    else
-        echo "用户选择不关闭。脚本退出。"
-        exit 0 # 退出脚本
-    fi
-else
-    echo "端口 $PORT_TO_CHECK 未被占用，可以直接启动 $APP_NAME。"
+# 自动适配 root / 普通用户
+SUDO=""
+if [[ "${EUID}" -ne 0 ]]; then
+  SUDO="sudo"
 fi
 
-# 询问用户启动方式
-echo ""
-echo "请选择 $APP_NAME 的运行方式："
-echo "1) 后台运行 (日志输出到 $LOG_FILE)"
-echo "2) 前台运行 (日志输出到当前终端)"
-read -p "请输入你的选择 (1/2): " run_choice
+info()  { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
+ok()    { printf '\033[1;32m[OK]\033[0m   %s\n' "$*"; }
+warn()  { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
+err()   { printf '\033[1;31m[ERR]\033[0m  %s\n' "$*" >&2; }
 
-case $run_choice in
-    1)
-        start_app "background"
-        ;;
-    2)
-        start_app "foreground"
-        ;;
-    *)
-        echo "无效的选择。脚本退出。"
-        exit 1
-        ;;
+wait_port() {
+  local timeout="${1:-15}"
+  for ((i = 1; i <= timeout; i++)); do
+    if ss -tln 2>/dev/null | grep -qE ":${PORT}\b"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+cleanup_stray_port() {
+  local pids
+  pids=$(ss -tlnp 2>/dev/null | awk -v p=":${PORT}" '$4 ~ p"$" {print $6}' | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)
+  if [[ -n "${pids}" ]]; then
+    warn "发现非 systemd 残留进程占用端口 ${PORT} (PID: ${pids})，正在优雅终止..."
+    ${SUDO} kill ${pids} 2>/dev/null || true
+    sleep 2
+    for pid in ${pids}; do
+      if kill -0 "${pid}" 2>/dev/null; then
+        warn "进程 ${pid} 未退出，强制结束..."
+        ${SUDO} kill -9 "${pid}" 2>/dev/null || true
+      fi
+    done
+  fi
+}
+
+cmd_start() {
+  info "正在启动 ${APP_NAME} (${SERVICE_NAME})..."
+  if ! systemctl is-active --quiet "${SERVICE_NAME}"; then
+    cleanup_stray_port
+  fi
+  ${SUDO} systemctl start "${SERVICE_NAME}"
+  if wait_port 15; then
+    ok "${APP_NAME} 已启动，端口 ${PORT} 监听正常。"
+  else
+    err "启动超时，请查看日志：journalctl -u ${SERVICE_NAME} -n 30 --no-pager"
+    exit 1
+  fi
+}
+
+cmd_stop() {
+  info "正在优雅停止 ${APP_NAME}..."
+  ${SUDO} systemctl stop "${SERVICE_NAME}" || true
+  cleanup_stray_port
+  ok "${APP_NAME} 已停止。"
+}
+
+cmd_restart() {
+  info "正在重启 ${APP_NAME}..."
+  ${SUDO} systemctl restart "${SERVICE_NAME}"
+  if wait_port 15; then
+    ok "${APP_NAME} 重启完成，端口 ${PORT} 已就绪。"
+  else
+    err "重启后端口 ${PORT} 未就绪，请检查日志。"
+    exit 1
+  fi
+}
+
+cmd_status() {
+  echo "=== ${APP_NAME} 运行状态 ==="
+  systemctl status "${SERVICE_NAME}" --no-pager -n 5 || true
+  echo ""
+  echo "=== 监听端口 (${PORT} / 9222) ==="
+  ss -tlnp 2>/dev/null | grep -E ":(${PORT}|9222)\b" || warn "未检测到监听端口"
+  echo ""
+  echo -n "=== Yobot WebUI 自检 === "
+  local code
+  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:${PORT}/" || echo "000")
+  if [[ "${code}" == "200" ]]; then
+    ok "http://127.0.0.1:${PORT}/ -> HTTP ${code}"
+  else
+    warn "http://127.0.0.1:${PORT}/ -> HTTP ${code}"
+  fi
+}
+
+cmd_logs() {
+  info "正在实时追踪 ${SERVICE_NAME} 日志（按 Ctrl+C 退出）..."
+  exec ${SUDO} journalctl -u "${SERVICE_NAME}" -f -n 50
+}
+
+cmd_fg() {
+  warn "即将停止后台 ${SERVICE_NAME} 并切换为前台调试模式（Ctrl+C 退出）..."
+  ${SUDO} systemctl stop "${SERVICE_NAME}" || true
+  cleanup_stray_port
+  cd "${APP_DIR}"
+  set +e
+  "${PYTHON_BIN}" "${PYTHON_SCRIPT}"
+  set -e
+  echo ""
+  read -r -p "前台调试已结束，是否重新拉起后台 ${SERVICE_NAME}？(Y/n): " ans
+  if [[ ! "${ans}" =~ ^[Nn]$ ]]; then
+    cmd_start
+  fi
+}
+
+show_menu() {
+  echo "========================================"
+  echo "  ${APP_NAME} 管理脚本"
+  echo "========================================"
+  echo "  1) 启动服务 (start)"
+  echo "  2) 停止服务 (stop)"
+  echo "  3) 重启服务 (restart)"
+  echo "  4) 查看状态 (status)"
+  echo "  5) 实时日志 (logs)"
+  echo "  6) 前台调试 (fg)"
+  echo "  0) 退出"
+  echo "----------------------------------------"
+  read -r -p "请选择 [0-6]: " choice
+  case "${choice}" in
+    1) cmd_start ;;
+    2) cmd_stop ;;
+    3) cmd_restart ;;
+    4) cmd_status ;;
+    5) cmd_logs ;;
+    6) cmd_fg ;;
+    0) exit 0 ;;
+    *) err "无效选项: ${choice}"; exit 1 ;;
+  esac
+}
+
+case "${1:-}" in
+  start)   cmd_start ;;
+  stop)    cmd_stop ;;
+  restart) cmd_restart ;;
+  status)  cmd_status ;;
+  logs)    cmd_logs ;;
+  fg)      cmd_fg ;;
+  -h|--help|help)
+    echo "用法: $0 [start|stop|restart|status|logs|fg]"
+    echo "无参数运行时进入交互菜单。"
+    ;;
+  "")      show_menu ;;
+  *)
+    err "未知命令: $1（支持: start|stop|restart|status|logs|fg）"
+    exit 1
+    ;;
 esac
-
-echo "脚本执行完毕。"
-

@@ -11,9 +11,8 @@ import re # Added for preprocess_content
 # 导入第三方库
 try:
     from PIL import Image
-    from playwright.async_api import async_playwright
     from nonebot.message import MessageSegment
-    PLAYWRIGHT_AVAILABLE = True
+    from hoshino.util.browser import PLAYWRIGHT_AVAILABLE, new_context
 except ImportError:
     PLAYWRIGHT_AVAILABLE = False
 
@@ -102,15 +101,8 @@ async def html_to_screenshot(html_path, output_path):
     
     try:
         log_info("使用Playwright将HTML转换为图片...")
-        async with async_playwright() as p:
-            # 检查是否有自定义浏览器路径
-            if CUSTOM_BROWSER_PATH and os.path.exists(CUSTOM_BROWSER_PATH):
-                log_info(f"使用自定义Chromium: {CUSTOM_BROWSER_PATH}")
-                browser = await p.chromium.launch(executable_path=CUSTOM_BROWSER_PATH)
-            else:
-                browser = await p.chromium.launch()
-                
-            page = await browser.new_page()
+        async with new_context() as context:
+            page = await context.new_page()
             
             # 添加控制台消息监听
             page.on("console", lambda msg: log_info(f"浏览器控制台: {msg.text}"))
@@ -121,7 +113,6 @@ async def html_to_screenshot(html_path, output_path):
                 await page.goto(f"file://{html_path}", timeout=30000)  # 增加超时时间到30秒
             except Exception as e:
                 log_error_msg(f"加载HTML文件失败: {str(e)}")
-                await browser.close()
                 return False
             
             # 等待内容加载
@@ -162,8 +153,6 @@ async def html_to_screenshot(html_path, output_path):
                     log_error_msg(f"截取整个页面失败: {str(e)}")
                     screenshot_success = False
             
-            await browser.close()
-            
         if screenshot_success and os.path.exists(output_path):
             log_info(f"HTML转图片成功，输出到: {output_path}")
             return True
@@ -176,13 +165,15 @@ async def html_to_screenshot(html_path, output_path):
         return False
 
 async def init_playwright():
-    """初始化Playwright"""
+    """检查Playwright与共享浏览器是否可用"""
     if not PLAYWRIGHT_AVAILABLE:
         log_warning("Playwright未安装，请运行: pip install playwright")
         return False
-    
+
+    if os.path.exists('/usr/bin/google-chrome') or (CUSTOM_BROWSER_PATH and os.path.exists(CUSTOM_BROWSER_PATH)):
+        return True
+
     try:
-        # 不再尝试获取版本号，直接安装依赖
         log_info("初始化Playwright并检查依赖...")
         await install_playwright_deps()
         return True

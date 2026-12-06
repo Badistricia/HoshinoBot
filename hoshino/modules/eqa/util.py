@@ -1,7 +1,8 @@
 # -*- coding: UTF-8 -*-
 from typing import List, Set
 from sqlitedict import SqliteDict
-from nonebot import *
+import nonebot
+from nonebot import Message, MessageSegment
 import base64
 import requests
 import imghdr
@@ -11,7 +12,7 @@ import json
 import os
 import re
 
-bot = get_bot()
+# bot = get_bot()
 
 
 # 获取配置
@@ -88,6 +89,7 @@ def filter_list(plist, func):
 
 # 获取群内的群友名字
 async def get_group_member_name(group_id, user_id):
+    bot = nonebot.get_bot()
     qq_info = await bot.get_group_member_info(group_id=group_id, user_id=user_id)
     return qq_info['card'] or qq_info['nickname']
 
@@ -144,24 +146,42 @@ def delete_message_image_file(message):
 
 
 # 获取消息中字符串 处理md5值
+# 获取消息中字符串 处理md5值
 def get_message_str(message):
     res = ''
-    message = message if isinstance(message, MessageSegment) else Message(message)
-    for ms in message:
-        # 处理文本
-        if ms['type'] == 'text':
-            res += str(ms['data']['text']).strip()
-            continue
-        # 处理图片
-        if ms['type'] == 'image':
-            file = ms['data']['file']
-            try:
-                _id = re.match('{.+}', file).group()[1:-1]
-                res += _id.split('-')[-1]
-            except AttributeError:
-                res += ms['data']['file'].split('.')[0].lower()
-            continue
-        res += str(ms)
+    try:
+        if isinstance(message, str):
+            return message
+        
+        # 尝试直接通过 extract_plain_text 取纯文本 (Nonebot1 / Nonebot2兼容特性)
+        if hasattr(message, 'extract_plain_text'):
+            return message.extract_plain_text().strip()
+            
+        message = Message(message)
+        for ms in message:
+            # 处理文本
+            if ms['type'] == 'text':
+                res += str(ms['data']['text']).strip()
+                continue
+            # 处理图片
+            if ms['type'] == 'image':
+                file = ms['data'].get('file', '')
+                try:
+                    match = re.match(r'{.+}', file)
+                    if match:
+                        _id = match.group()[1:-1]
+                        res += _id.split('-')[-1]
+                    else:
+                        res += file.split('.')[0].lower()
+                except Exception:
+                    res += file.split('.')[0].lower() if file else ''
+                continue
+            res += str(ms)
+    except Exception as e:
+        from hoshino import logger
+        logger.error(f"[eqa] get_message_str 解析异常: {e}")
+        return str(message)
+        
     return res
 
 

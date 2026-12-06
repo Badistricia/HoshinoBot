@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: 'Lato', 'Noto Sans CJK SC', 'Noto Color Emoji', sans-serif;
+    background: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .card-canvas {
+    width: {{ canvas_width }}px;
+    padding: 22px;
+    background: {{ meta.canvas_bg }};
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card-canvas::before {
+    content: "";
+    position: absolute;
+    top: -90px;
+    right: -70px;
+    width: 260px;
+    height: 260px;
+    border-radius: 50%;
+    background: radial-gradient(circle, {{ meta.accent }}22 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .card-canvas::after {
+    content: "";
+    position: absolute;
+    bottom: -80px;
+    left: -60px;
+    width: 220px;
+    height: 220px;
+    border-radius: 50%;
+    background: radial-gradient(circle, {{ meta.accent }}18 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .card {
+    position: relative;
+    z-index: 1;
+    background: {{ meta.card_bg }};
+    border-radius: 24px;
+    padding: 22px;
+    border: 1px solid {% if is_dark %}rgba(255, 255, 255, 0.08){% else %}rgba(120, 72, 40, 0.10){% endif %};
+    box-shadow: {% if is_dark %}0 16px 40px rgba(0, 0, 0, 0.45){% else %}0 14px 36px rgba(96, 52, 24, 0.10){% endif %};
+  }
+
+  /* Header */
+  .header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .meal-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: {{ meta.accent_soft }};
+    color: {{ meta.accent_text }};
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+
+  .time-pill {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: {{ meta.text_sub }};
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: {% if is_dark %}rgba(255, 255, 255, 0.06){% else %}rgba(120, 72, 40, 0.06){% endif %};
+  }
+
+  /* Single Dish Mode */
+  .hero-frame {
+    position: relative;
+    width: 100%;
+    height: 318px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: {% if is_dark %}#2F2A33{% else %}#EFE5DA{% endif %};
+    box-shadow: {% if is_dark %}0 10px 26px rgba(0, 0, 0, 0.38){% else %}0 10px 24px rgba(84, 42, 18, 0.12){% endif %};
+  }
+
+  .hero-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .hero-gradient {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0,0,0,0) 58%, rgba(20,10,5,0.34) 100%);
+    pointer-events: none;
+  }
+
+  .hero-corner-tag {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(24, 16, 12, 0.62);
+    backdrop-filter: blur(6px);
+    color: #FFF9F2;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+  }
+
+  .hero-fallback {
+    height: 230px;
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: linear-gradient(135deg, {{ meta.accent_soft }} 0%, {% if is_dark %}#3A2D28{% else %}#FDE6D2{% endif %} 100%);
+    border: 1px dashed {{ meta.accent }}55;
+  }
+
+  .hero-fallback-emoji {
+    font-size: 68px;
+    line-height: 1;
+    filter: drop-shadow(0 6px 12px rgba(0,0,0,0.12));
+  }
+
+  .hero-fallback-sub {
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: {{ meta.accent_text }};
+    opacity: 0.85;
+  }
+
+  .single-body {
+    padding: 18px 2px 4px;
+  }
+
+  .dish-title {
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.25;
+    color: {{ meta.text_main }};
+    letter-spacing: -0.2px;
+    margin-bottom: 11px;
+  }
+
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tag-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .tag-pill.primary {
+    background: {{ meta.accent }};
+    color: #FFFFFF;
+  }
+
+  .tag-pill.secondary {
+    background: {{ meta.accent_soft }};
+    color: {{ meta.accent_text }};
+  }
+
+  .tag-pill.neutral {
+    background: {% if is_dark %}rgba(255, 255, 255, 0.08){% else %}rgba(120, 72, 40, 0.07){% endif %};
+    color: {{ meta.text_sub }};
+    font-weight: 600;
+  }
+
+  /* Multi-dish Blindbox Mode */
+  .multi-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .multi-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .multi-title {
+    font-size: 23px;
+    font-weight: 800;
+    line-height: 1.2;
+    color: {{ meta.text_main }};
+    letter-spacing: -0.2px;
+  }
+
+  .blindbox-grid {
+    display: grid;
+    gap: 14px;
+  }
+
+  .blindbox-grid.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .blindbox-grid.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mini-card {
+    border-radius: 16px;
+    overflow: hidden;
+    background: {% if is_dark %}#2C2730{% else %}#FFFFFF{% endif %};
+    border: 1px solid {% if is_dark %}rgba(255, 255, 255, 0.08){% else %}rgba(120, 72, 40, 0.10){% endif %};
+    box-shadow: {% if is_dark %}0 6px 18px rgba(0, 0, 0, 0.28){% else %}0 6px 18px rgba(96, 52, 24, 0.07){% endif %};
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mini-thumb {
+    position: relative;
+    width: 100%;
+    height: {% if dishes|length == 3 %}146px{% else %}172px{% endif %};
+    background: {% if is_dark %}#352F3A{% else %}#F3E8DD{% endif %};
+    overflow: hidden;
+  }
+
+  .mini-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .mini-thumb-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 46px;
+    background: linear-gradient(135deg, {{ meta.accent_soft }} 0%, {% if is_dark %}#3A2D28{% else %}#FDE6D2{% endif %} 100%);
+  }
+
+  .num-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: {{ meta.accent }};
+    color: #FFFFFF;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  }
+
+  .mini-body {
+    padding: 12px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .mini-name {
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: {{ meta.text_main }};
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .mini-tag {
+    display: inline-flex;
+    align-self: flex-start;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: {{ meta.accent_soft }};
+    color: {{ meta.accent_text }};
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* Divider & Karyl Footer */
+  .divider {
+    height: 1px;
+    margin: 18px 0 15px;
+    background: {% if is_dark %}rgba(255, 255, 255, 0.09){% else %}rgba(120, 72, 40, 0.10){% endif %};
+  }
+
+  .karyl-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 14px;
+    background: {% if is_dark %}rgba(255, 255, 255, 0.04){% else %}rgba(232, 135, 46, 0.06){% endif %};
+  }
+
+  .karyl-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 19px;
+    background: {{ meta.accent_soft }};
+    border: 1.5px solid {{ meta.accent }}44;
+  }
+
+  .karyl-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .karyl-name {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: {{ meta.accent_text }};
+    letter-spacing: 0.3px;
+  }
+
+  .karyl-remark {
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: {{ meta.text_main }};
+  }
+</style>
+</head>
+<body>
+  <div class="card-canvas">
+    <div class="card">
+      {% if mode == 'single' %}
+      {% set dish = dishes[0] %}
+      <div class="header-row">
+        <span class="meal-badge">{{ meta.badge }}</span>
+        <span class="time-pill">{{ time_str }}</span>
+      </div>
+
+      {% if dish.image_data_uri %}
+      <div class="hero-frame">
+        <img src="{{ dish.image_data_uri }}" alt="{{ dish.name }}" />
+        <div class="hero-gradient"></div>
+        <span class="hero-corner-tag">{{ dish.emoji }} {{ dish.tag }}</span>
+      </div>
+      {% else %}
+      <div class="hero-fallback">
+        <div class="hero-fallback-emoji">{{ dish.emoji }}</div>
+        <div class="hero-fallback-sub">DAILY COMFORT FOOD</div>
+      </div>
+      {% endif %}
+
+      <div class="single-body">
+        <div class="dish-title">{{ dish.name }}</div>
+        <div class="pill-row">
+          <span class="tag-pill primary">{{ dish.tag }}</span>
+          <span class="tag-pill secondary">{{ meta.name }}优选</span>
+          <span class="tag-pill neutral">{% if dish.image_data_uri %}实拍图鉴{% else %}日常外卖精选{% endif %}</span>
+        </div>
+      </div>
+
+      {% else %}
+      <div class="multi-header">
+        <div class="multi-title-wrap">
+          <div><span class="meal-badge">{{ meta.badge }}</span></div>
+          <div class="multi-title">今日纠结终结 · {{ dishes|length }}选1 盲盒</div>
+        </div>
+        <span class="time-pill">{{ time_str }}</span>
+      </div>
+
+      <div class="blindbox-grid {% if dishes|length == 3 %}cols-3{% else %}cols-2{% endif %}">
+        {% for dish in dishes %}
+        <div class="mini-card">
+          <div class="mini-thumb">
+            {% if dish.image_data_uri %}
+            <img src="{{ dish.image_data_uri }}" alt="{{ dish.name }}" />
+            {% else %}
+            <div class="mini-thumb-fallback">{{ dish.emoji }}</div>
+            {% endif %}
+            <span class="num-badge">{{ "%02d"|format(loop.index) }}</span>
+          </div>
+          <div class="mini-body">
+            <div class="mini-name">{{ dish.name }}</div>
+            <span class="mini-tag">{{ dish.tag }}</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="divider"></div>
+      <div class="karyl-footer">
+        <div class="karyl-avatar">🐱</div>
+        <div class="karyl-text">
+          <div class="karyl-name">{% if mode == 'single' %}凯留点餐台{% else %}凯留盲盒机{% endif %}</div>
+          <div class="karyl-remark">{{ remark }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+
