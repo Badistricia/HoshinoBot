@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{{ report.city }} 天气预报</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    width: 720px;
+    background: #0f172a;
+    font-family: "Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Micro Hei", "Noto Color Emoji", sans-serif;
+    color: #ffffff;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .weather-card {
+    width: 720px;
+    padding: 32px 30px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Dynamic atmospheric themes */
+  .weather-card.theme-sunny {
+    background: linear-gradient(155deg, #1b68d2 0%, #378ce7 52%, #5cb3f5 100%);
+  }
+  .weather-card.theme-cloudy {
+    background: linear-gradient(155deg, #344966 0%, #4c6482 54%, #68809c 100%);
+  }
+  .weather-card.theme-rainy {
+    background: linear-gradient(155deg, #18263e 0%, #273c5c 54%, #354e71 100%);
+  }
+  .weather-card.theme-snowy {
+    background: linear-gradient(155deg, #2d4d70 0%, #496e91 54%, #6c8ead 100%);
+  }
+  .weather-card.theme-night {
+    background: linear-gradient(155deg, #0b1326 0%, #162241 54%, #233159 100%);
+  }
+
+  .glow-orb {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    filter: blur(50px);
+    opacity: 0.32;
+  }
+  .theme-sunny .glow-orb.top {
+    width: 300px;
+    height: 300px;
+    top: -90px;
+    right: -60px;
+    background: #ffd166;
+  }
+  .theme-night .glow-orb.top {
+    width: 260px;
+    height: 260px;
+    top: -80px;
+    right: -40px;
+    background: #6366f1;
+  }
+  .theme-rainy .glow-orb.top,
+  .theme-cloudy .glow-orb.top,
+  .theme-snowy .glow-orb.top {
+    width: 280px;
+    height: 280px;
+    top: -90px;
+    right: -50px;
+    background: #93c5fd;
+  }
+
+  .content {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Hero Header */
+  .hero {
+    margin-bottom: 22px;
+  }
+
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 16px;
+  }
+
+  .location-name {
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.18;
+    letter-spacing: 0.3px;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  }
+
+  .location-region {
+    margin-top: 4px;
+    font-size: 14px;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(10, 18, 34, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #4ade80;
+  }
+
+  .hero-main {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+  }
+
+  .temp-display {
+    display: flex;
+    align-items: flex-start;
+    line-height: 1;
+  }
+
+  .temp-value {
+    font-size: 74px;
+    font-weight: 300;
+    letter-spacing: -2px;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  }
+
+  .temp-unit {
+    font-size: 26px;
+    font-weight: 400;
+    margin-top: 10px;
+    margin-left: 4px;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .condition-block {
+    text-align: right;
+  }
+
+  .condition-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 26px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .condition-icon {
+    font-size: 36px;
+    line-height: 1;
+  }
+
+  .hi-lo {
+    font-size: 15px;
+    color: rgba(255, 255, 255, 0.88);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .advice-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 15px;
+    border-radius: 14px;
+    background: rgba(10, 18, 34, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    font-size: 14px;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.95);
+  }
+
+  .advice-icon {
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+
+  /* 4 Metric Pills */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .metric-pill {
+    padding: 14px 14px 13px;
+    border-radius: 16px;
+    background: rgba(10, 18, 34, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+
+  .metric-label {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.72);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .metric-value {
+    font-size: 23px;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .metric-sub {
+    margin-top: 5px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.82);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .aqi-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .aqi-good { background: #4ade80; }
+  .aqi-moderate { background: #facc15; }
+  .aqi-sensitive { background: #fb923c; }
+  .aqi-unhealthy { background: #f87171; }
+  .aqi-very-unhealthy { background: #c084fc; }
+  .aqi-hazardous { background: #e11d48; }
+  .aqi-unknown { background: #94a3b8; }
+
+  /* 5-Day Forecast Card */
+  .forecast-panel {
+    padding: 16px 18px 10px;
+    border-radius: 18px;
+    background: rgba(10, 18, 34, 0.26);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 10px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.78);
+    font-weight: 600;
+    letter-spacing: 0.4px;
+  }
+
+  .forecast-row {
+    display: grid;
+    grid-template-columns: 56px 146px 68px 46px 1fr 46px;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 15px;
+  }
+
+  .forecast-row:last-child {
+    border-bottom: none;
+  }
+
+  .day-label {
+    font-weight: 600;
+    color: #ffffff;
+  }
+
+  .day-cond {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: rgba(255, 255, 255, 0.94);
+  }
+
+  .day-icon {
+    font-size: 20px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .rain-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(96, 165, 250, 0.26);
+    border: 1px solid rgba(147, 197, 253, 0.3);
+    font-size: 12px;
+    font-weight: 600;
+    color: #dbeafe;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rain-badge.dry {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.52);
+    font-weight: 400;
+  }
+
+  .temp-min {
+    text-align: right;
+    color: rgba(255, 255, 255, 0.72);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+
+  .temp-max {
+    text-align: right;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+
+  .bar-track {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #56ccf2 0%, #fbbf24 65%, #f97316 100%);
+  }
+
+  /* Footer */
+  .footer {
+    margin-top: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.68);
+  }
+</style>
+</head>
+<body>
+  <div class="weather-card theme-{{ report.theme }}">
+    <div class="glow-orb top"></div>
+    <div class="content">
+      <div class="hero">
+        <div class="hero-top">
+          <div>
+            <div class="location-name">{{ report.city }}</div>
+            {% if report.region %}
+            <div class="location-region">{{ report.region }}</div>
+            {% endif %}
+          </div>
+          <div class="live-pill">
+            <span class="live-dot"></span>
+            <span>实况 · {{ report.observed_at }}</span>
+          </div>
+        </div>
+
+        <div class="hero-main">
+          <div class="temp-display">
+            <span class="temp-value">{{ "%.1f"|format(report.temperature) }}</span>
+            <span class="temp-unit">°C</span>
+          </div>
+          <div class="condition-block">
+            <div class="condition-row">
+              <span class="condition-icon">{{ report.icon }}</span>
+              <span>{{ report.condition }}</span>
+            </div>
+            <div class="hi-lo">
+              最高 {{ "%.0f"|format(report.today_max) }}° · 最低 {{ "%.0f"|format(report.today_min) }}°
+            </div>
+          </div>
+        </div>
+
+        <div class="advice-bar">
+          <span class="advice-icon">💡</span>
+          <span>{{ report.advice }}</span>
+        </div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-pill">
+          <div class="metric-label">🌡️ 体感温度</div>
+          <div class="metric-value">{{ "%.1f"|format(report.apparent_temperature) }}°</div>
+          <div class="metric-sub">实际 {{ "%.1f"|format(report.temperature) }}°C</div>
+        </div>
+        <div class="metric-pill">
+          <div class="metric-label">💧 相对湿度</div>
+          <div class="metric-value">{{ report.humidity }}%</div>
+          <div class="metric-sub">
+            {% if report.today_precip_prob is not none %}
+            降水概率 {{ report.today_precip_prob }}%
+            {% else %}
+            空气湿度
+            {% endif %}
+          </div>
+        </div>
+        <div class="metric-pill">
+          <div class="metric-label">💨 风速</div>
+          <div class="metric-value">{{ "%.1f"|format(report.wind_speed) }}</div>
+          <div class="metric-sub">km/h · 10m 风速</div>
+        </div>
+        <div class="metric-pill">
+          <div class="metric-label">🍃 空气质量</div>
+          <div class="metric-value">
+            {% if report.us_aqi is not none %}
+            {{ report.us_aqi }}
+            {% else %}
+            --
+            {% endif %}
+          </div>
+          <div class="metric-sub">
+            <span class="aqi-dot {{ report.aqi_badge_class }}"></span>
+            <span>{{ report.aqi_level }}{% if report.pm2_5 is not none %} · PM2.5 {{ "%.0f"|format(report.pm2_5) }}{% endif %}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="forecast-panel">
+        <div class="panel-header">
+          <span>📅 未来 5 日预报</span>
+          <span>最低 / 温差区间 / 最高</span>
+        </div>
+        {% for row in daily_rows %}
+        <div class="forecast-row">
+          <div class="day-label">{{ row.day_label }}</div>
+          <div class="day-cond">
+            <span class="day-icon">{{ row.icon }}</span>
+            <span>{{ row.condition }}</span>
+          </div>
+          <div>
+            {% if row.precip_prob is not none and row.precip_prob > 0 %}
+            <span class="rain-badge">💧 {{ row.precip_prob }}%</span>
+            {% else %}
+            <span class="rain-badge dry">💧 0%</span>
+            {% endif %}
+          </div>
+          <div class="temp-min">{{ "%.0f"|format(row.temp_min) }}°</div>
+          <div class="bar-track">
+            <div class="bar-fill" style="left: {{ row.bar_left_pct }}%; width: {{ row.bar_width_pct }}%;"></div>
+          </div>
+          <div class="temp-max">{{ "%.0f"|format(row.temp_max) }}°</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="footer">
+        <span>Open-Meteo 气象 &amp; AQI 实时数据</span>
+        <span>{{ "%.2f"|format(report.latitude) }}°, {{ "%.2f"|format(report.longitude) }}° · {{ report.timezone }}</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

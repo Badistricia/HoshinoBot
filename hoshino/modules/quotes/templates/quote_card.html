@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    width: 760px;
+    background: #12151c;
+    font-family: "Noto Sans CJK SC", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #f3f1eb;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .card-canvas {
+    width: 760px;
+    padding: 28px;
+    background:
+      radial-gradient(circle at 12% 10%, rgba(212, 175, 55, 0.11) 0%, transparent 48%),
+      radial-gradient(circle at 90% 92%, rgba(92, 128, 188, 0.09) 0%, transparent 52%),
+      #12151c;
+  }
+
+  .museum-frame {
+    position: relative;
+    background: linear-gradient(160deg, #191d27 0%, #141720 100%);
+    border: 1px solid rgba(212, 175, 55, 0.26);
+    border-radius: 18px;
+    padding: 28px 34px 28px 34px;
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+  }
+
+  .museum-frame::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 36px;
+    right: 36px;
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, rgba(226, 190, 104, 0.72), transparent);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 2.4px;
+    color: rgba(226, 190, 104, 0.78);
+    text-transform: uppercase;
+  }
+
+  .id-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: #e6c674;
+    background: rgba(212, 175, 55, 0.12);
+    border: 1px solid rgba(212, 175, 55, 0.32);
+  }
+
+  .quote-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 30px;
+  }
+
+  .avatar-col {
+    flex: 0 0 108px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 6px;
+  }
+
+  .avatar-ring {
+    width: 108px;
+    height: 108px;
+    border-radius: 50%;
+    padding: 3px;
+    background: linear-gradient(135deg, rgba(226, 190, 104, 0.72), rgba(212, 175, 55, 0.18));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  }
+
+  .avatar-img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background: #1f2430;
+  }
+
+  .avatar-fallback {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(145deg, #252b3a, #1a1e29);
+    color: #e6c674;
+    font-family: "Noto Serif CJK SC", serif;
+    font-size: 40px;
+    font-weight: 700;
+  }
+
+  .quote-col {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .quote-mark {
+    font-family: "Noto Serif CJK SC", Georgia, serif;
+    font-size: 52px;
+    line-height: 0.65;
+    color: #d4af37;
+    opacity: 0.88;
+    margin-bottom: 10px;
+    user-select: none;
+  }
+
+  .quote-body {
+    font-family: "Noto Serif CJK SC", "Noto Sans CJK SC", serif;
+    font-size: {{ font_size }}px;
+    line-height: {{ line_height }};
+    font-weight: 500;
+    color: #f7f5f0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    letter-spacing: 0.3px;
+  }
+
+  .quote-footer {
+    margin-top: 24px;
+    padding-top: 15px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: #9ba3b4;
+  }
+
+  .sig-dash {
+    color: rgba(212, 175, 55, 0.72);
+    font-weight: 600;
+  }
+
+  .sig-author {
+    color: #ebeef5;
+    font-weight: 600;
+  }
+
+  .sig-dot {
+    color: #6b7385;
+  }
+
+  .sig-date {
+    color: #9ba3b4;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+  <div class="card-canvas">
+    <div class="museum-frame">
+      <div class="card-header">
+        <div class="eyebrow">GROUP ARCHIVE · 群聊入典</div>
+        <div class="id-badge">#{{ quote_id }}</div>
+      </div>
+
+      <div class="quote-layout">
+        <div class="avatar-col">
+          <div class="avatar-ring">
+            {% if avatar_data_uri %}
+            <img class="avatar-img" src="{{ avatar_data_uri }}" alt="avatar" />
+            {% else %}
+            <div class="avatar-fallback">{{ author_initial }}</div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="quote-col">
+          <div class="quote-mark">“</div>
+          <div class="quote-body">{{ content }}</div>
+          <div class="quote-footer">
+            <span class="sig-dash">——</span>
+            <span class="sig-author">{{ author_name }}</span>
+            <span class="sig-dot">·</span>
+            <span class="sig-date">{{ date_str }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

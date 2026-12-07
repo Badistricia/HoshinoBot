@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 740px;
+    background: #f2ede3;
+    font-family: "Noto Sans CJK SC", "Noto Serif CJK SC", "WenQuanYi Micro Hei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #1f242b;
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    width: 740px;
+    padding: 20px;
+    background:
+      radial-gradient(circle at 12% 8%, rgba(217, 119, 6, 0.06), transparent 42%),
+      radial-gradient(circle at 88% 92%, rgba(37, 99, 235, 0.05), transparent 45%),
+      #f2ede3;
+  }
+  .sheet {
+    background: #fffdf9;
+    border: 1px solid #dfd6c7;
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 10px 28px rgba(45, 36, 22, 0.08);
+  }
+  .top-ribbon {
+    height: 6px;
+    background: linear-gradient(90deg, #b45309 0%, #d97706 32%, #2563eb 68%, #4f46e5 100%);
+  }
+
+  /* Header */
+  .header {
+    padding: 22px 26px 18px;
+    border-bottom: 1px dashed #e3dacb;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    background: linear-gradient(180deg, #faf6ee 0%, #fffdf9 100%);
+  }
+  .header-left {
+    flex: 1;
+    min-width: 0;
+  }
+  .eyebrow-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    color: #8c7a62;
+    text-transform: uppercase;
+  }
+  .mode-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #efe9dc;
+    color: #6b5b47;
+    border: 1px solid #dfd6c5;
+  }
+  .player-title {
+    font-size: 26px;
+    font-weight: 800;
+    color: #181c22;
+    line-height: 1.25;
+    margin-bottom: 10px;
+    word-break: break-all;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #f5f1e8;
+    color: #463c30;
+    border: 1px solid #e5dccd;
+  }
+  .meta-chip strong {
+    color: #181c22;
+  }
+  .meta-chip.ending-chip {
+    background: #fef3c7;
+    border-color: #f3d07a;
+    color: #92400e;
+  }
+
+  /* Rank Stamp */
+  .rank-stamp-wrap {
+    flex-shrink: 0;
+    padding-top: 2px;
+  }
+  .rank-stamp {
+    width: 88px;
+    height: 88px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transform: rotate(-7deg);
+    border: 3px double currentColor;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.45);
+    position: relative;
+  }
+  .rank-stamp-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    opacity: 0.85;
+  }
+  .rank-stamp-val {
+    font-size: 32px;
+    font-weight: 900;
+    line-height: 1.05;
+    letter-spacing: 0.5px;
+  }
+  .rank-SSR { color: #b91c1c; background: rgba(254, 226, 226, 0.55); }
+  .rank-S   { color: #b45309; background: rgba(254, 243, 199, 0.7); }
+  .rank-A   { color: #1d4ed8; background: rgba(219, 234, 254, 0.65); }
+  .rank-B   { color: #0f766e; background: rgba(204, 251, 241, 0.65); }
+  .rank-C   { color: #4b5563; background: rgba(243, 244, 246, 0.8); }
+  .rank-D   { color: #6b7280; background: rgba(229, 231, 235, 0.7); }
+
+  /* Sections */
+  .section {
+    padding: 16px 26px;
+    border-bottom: 1px solid #efe9dd;
+  }
+  .section:last-of-type {
+    border-bottom: none;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 11px;
+  }
+  .section-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #5c4f3d;
+    letter-spacing: 0.8px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .section-title::before {
+    content: "";
+    width: 4px;
+    height: 13px;
+    border-radius: 2px;
+    background: #b45309;
+    display: inline-block;
+  }
+  .section-sub {
+    font-size: 11.5px;
+    color: #8f8270;
+  }
+
+  /* Talents */
+  .talents-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .talent-pill {
+    border-radius: 12px;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .talent-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .talent-name {
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+  .talent-rarity {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .talent-desc {
+    font-size: 11.5px;
+    line-height: 1.4;
+    opacity: 0.9;
+  }
+
+  .talent-legendary {
+    background: #fffbeb;
+    border-color: #f59e0b;
+    color: #92400e;
+  }
+  .talent-legendary .talent-rarity {
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #f59e0b;
+  }
+  .talent-epic {
+    background: #faf5ff;
+    border-color: #c084fc;
+    color: #6b21a8;
+  }
+  .talent-epic .talent-rarity {
+    background: #f3e8ff;
+    color: #7e22ce;
+    border: 1px solid #c084fc;
+  }
+  .talent-rare {
+    background: #f0f9ff;
+    border-color: #38bdf8;
+    color: #075985;
+  }
+  .talent-rare .talent-rarity {
+    background: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #38bdf8;
+  }
+  .talent-common {
+    background: #f8f9fa;
+    border-color: #d1d5db;
+    color: #374151;
+  }
+  .talent-common .talent-rarity {
+    background: #e5e7eb;
+    color: #4b5563;
+    border: 1px solid #d1d5db;
+  }
+
+  /* Attributes */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px 18px;
+  }
+  .stat-item {
+    background: #faf7f0;
+    border: 1px solid #ebe3d5;
+    border-radius: 10px;
+    padding: 9px 12px;
+  }
+  .stat-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 6px;
+  }
+  .stat-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: #374151;
+  }
+  .stat-nums {
+    font-size: 13px;
+    font-weight: 800;
+    color: #111827;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-base {
+    font-size: 11px;
+    font-weight: 500;
+    color: #78716c;
+    margin-left: 4px;
+  }
+  .bar-track {
+    height: 8px;
+    border-radius: 999px;
+    background: #e7e0d3;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+  .bar-charm    { background: linear-gradient(90deg, #ec4899, #f43f5e); }
+  .bar-intel    { background: linear-gradient(90deg, #3b82f6, #6366f1); }
+  .bar-strength { background: linear-gradient(90deg, #10b981, #059669); }
+  .bar-wealth   { background: linear-gradient(90deg, #f59e0b, #d97706); }
+
+  /* Timeline */
+  .timeline {
+    position: relative;
+    padding-left: 16px;
+  }
+  .timeline::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    background: #e5dccb;
+  }
+  .tl-row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 10px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #f0eadf;
+  }
+  .tl-row:last-child {
+    margin-bottom: 0;
+  }
+  .tl-row::before {
+    content: "";
+    position: absolute;
+    left: -14px;
+    top: 14px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #c7baa4;
+    border: 2px solid #fffdf9;
+  }
+  .tl-row.ev-rare {
+    background: #fffbeb;
+    border-color: #fde68a;
+  }
+  .tl-row.ev-rare::before {
+    background: #d97706;
+  }
+  .tl-row.ev-bad {
+    background: #fef2f2;
+    border-color: #fecaca;
+  }
+  .tl-row.ev-bad::before {
+    background: #dc2626;
+  }
+  .tl-row.ev-ending {
+    background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%);
+    border-color: #f59e0b;
+    box-shadow: 0 2px 8px rgba(217, 119, 6, 0.12);
+  }
+  .tl-row.ev-ending::before {
+    background: #b91c1c;
+    width: 10px;
+    height: 10px;
+    left: -15px;
+    top: 13px;
+  }
+  .age-pill {
+    flex-shrink: 0;
+    min-width: 48px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #f1ece2;
+    color: #574b3a;
+    margin-top: 1px;
+  }
+  .ev-rare .age-pill {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .ev-bad .age-pill {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .ev-ending .age-pill {
+    background: #b91c1c;
+    color: #ffffff;
+  }
+  .ev-body {
+    flex: 1;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #27272a;
+  }
+  .ev-tag {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 0 6px;
+    border-radius: 4px;
+    margin-right: 5px;
+    vertical-align: 1px;
+  }
+  .ev-rare .ev-tag {
+    background: #f59e0b;
+    color: #ffffff;
+  }
+  .ev-bad .ev-tag {
+    background: #ef4444;
+    color: #ffffff;
+  }
+  .ev-ending .ev-tag {
+    background: #991b1b;
+    color: #ffffff;
+  }
+
+  /* Footer */
+  .footer {
+    padding: 16px 26px 20px;
+    background: #faf6ee;
+    border-top: 1px dashed #dfd6c7;
+  }
+  .epitaph-box {
+    font-size: 13px;
+    font-style: italic;
+    color: #524739;
+    line-height: 1.5;
+    padding: 10px 14px;
+    border-left: 3px solid #d97706;
+    background: #fffdf8;
+    border-radius: 0 8px 8px 0;
+    margin-bottom: 12px;
+  }
+  .footer-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .score-badge {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #1f242b;
+    background: #efe9dc;
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid #dfd5c4;
+    font-variant-numeric: tabular-nums;
+  }
+  .hint-text {
+    font-size: 11.5px;
+    color: #786b59;
+  }
+</style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="sheet">
+      <div class="top-ribbon"></div>
+
+      <div class="header">
+        <div class="header-left">
+          <div class="eyebrow-row">
+            <span class="eyebrow">LIFE ARCHIVE · 人生重开档案</span>
+            <span class="mode-pill">{{ "自选属性" if summary.is_custom_stats else "随机开局" }}</span>
+          </div>
+          <div class="player-title">{{ summary.player_name }} 的新人生</div>
+          <div class="meta-row">
+            <span class="meta-chip">享年 <strong>{{ summary.final_age }}</strong> 岁</span>
+            <span class="meta-chip">称号：<strong>{{ summary.life_title }}</strong></span>
+            <span class="meta-chip ending-chip">结局：{{ summary.ending_name }}</span>
+          </div>
+        </div>
+        <div class="rank-stamp-wrap">
+          <div class="rank-stamp rank-{{ summary.rank }}">
+            <span class="rank-stamp-label">ARCHIVE</span>
+            <span class="rank-stamp-val">{{ summary.rank }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">觉醒天赋</span>
+          <span class="section-sub">初始随机抽取 3 项天赋</span>
+        </div>
+        <div class="talents-grid">
+          {% for talent in summary.talents %}
+          <div class="talent-pill talent-{{ talent.rarity }}">
+            <div class="talent-top">
+              <span class="talent-name">{{ talent.name }}</span>
+              <span class="talent-rarity">{{ talent.rarity_label }}</span>
+            </div>
+            <div class="talent-desc">{{ talent.description }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">人生属性</span>
+          <span class="section-sub">初始总点 20 · 含天赋与历程修正</span>
+        </div>
+        <div class="stats-grid">
+          {% for stat in stat_rows %}
+          <div class="stat-item">
+            <div class="stat-top">
+              <span class="stat-label">{{ stat.label }}</span>
+              <span class="stat-nums">
+                {{ stat.final }}
+                <span class="stat-base">（初始 {{ stat.base }}）</span>
+              </span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill bar-{{ stat.key }}" style="width: {{ stat.pct }}%;"></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">人生轨迹</span>
+          <span class="section-sub">精选 {{ summary.events|length }} 项关键节点</span>
+        </div>
+        <div class="timeline">
+          {% for ev in summary.events %}
+          <div class="tl-row ev-{{ ev.rarity }}">
+            <span class="age-pill">{{ ev.age }}岁</span>
+            <div class="ev-body">
+              {% if ev.tag_label %}<span class="ev-tag">{{ ev.tag_label }}</span>{% endif %}{{ ev.text }}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="footer">
+        <div class="epitaph-box">「{{ summary.epitaph }}」</div>
+        <div class="footer-bar">
+          <span class="score-badge">综合评分 {{ summary.score }} 分 · 幸运 {{ summary.final_stats.luck }}</span>
+          <span class="hint-text">发送「人生重开 颜 智 体 家」(总和20) 可自定义属性</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

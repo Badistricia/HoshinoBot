@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 780px;
+    background: #eef1f6;
+    font-family: "Noto Sans CJK SC", "Noto Sans CJK JP", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #111827;
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    width: 780px;
+    padding: 22px;
+    background: #eef1f6;
+  }
+  .bento {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .hero {
+    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #3b82f6 100%);
+    color: #ffffff;
+    border-radius: 22px;
+    padding: 26px 28px;
+    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.22);
+  }
+  .hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .badge {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(6px);
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .date-text {
+    font-size: 13px;
+    opacity: 0.88;
+  }
+  .headline {
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.3;
+    margin-bottom: 10px;
+  }
+  .overview {
+    font-size: 15px;
+    line-height: 1.6;
+    opacity: 0.94;
+  }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .kpi {
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 16px 18px;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 2px 8px rgba(17, 24, 39, 0.04);
+  }
+  .kpi-label {
+    font-size: 12px;
+    color: #6b7280;
+    margin-bottom: 6px;
+  }
+  .kpi-val {
+    font-size: 22px;
+    font-weight: 800;
+    color: #111827;
+  }
+  .kpi-sub {
+    font-size: 12px;
+    color: #2563eb;
+    font-weight: 600;
+    margin-top: 2px;
+  }
+
+  .card {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 20px 22px;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 2px 10px rgba(17, 24, 39, 0.04);
+  }
+  .section-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #111827;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2563eb;
+  }
+
+  .topics {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .topic-item {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    padding: 13px 15px;
+  }
+  .topic-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    gap: 10px;
+  }
+  .topic-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .heat-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    flex-shrink: 0;
+  }
+  .heat-high {
+    background: #fee2e2;
+    color: #dc2626;
+  }
+  .topic-summary {
+    font-size: 14px;
+    line-height: 1.55;
+    color: #334155;
+  }
+  .topic-people {
+    margin-top: 7px;
+    font-size: 12px;
+    color: #64748b;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 14px;
+  }
+
+  .quote-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .quote-item {
+    background: #fefce8;
+    border-left: 4px solid #eab308;
+    border-radius: 0 12px 12px 0;
+    padding: 11px 14px;
+  }
+  .quote-text {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #1f2937;
+    font-weight: 500;
+  }
+  .quote-author {
+    font-size: 12px;
+    color: #854d0e;
+    margin-top: 5px;
+    text-align: right;
+  }
+
+  .rank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .rank-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+  .rank-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .rank-num.top1 { background: #fef3c7; color: #b45309; }
+  .rank-name {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #1f2937;
+    font-weight: 600;
+  }
+  .rank-cnt {
+    color: #6b7280;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    align-items: end;
+    gap: 5px;
+    height: 76px;
+    padding-top: 8px;
+  }
+  .bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .bar-fill {
+    width: 100%;
+    border-radius: 4px 4px 2px 2px;
+    background: linear-gradient(180deg, #3b82f6, #93c5fd);
+    min-height: 3px;
+  }
+  .bar-fill.peak {
+    background: linear-gradient(180deg, #f97316, #fdba74);
+  }
+  .bar-lbl {
+    font-size: 10px;
+    color: #9ca3af;
+  }
+
+  .footer {
+    text-align: center;
+    font-size: 12px;
+    color: #9ca3af;
+    padding-top: 2px;
+  }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="bento">
+    <div class="hero">
+      <div class="hero-top">
+        <span class="badge">{{ group_name }} · {{ report_type }}</span>
+        <span class="date-text">{{ period_label }}</span>
+      </div>
+      <div class="headline">{{ summary.headline }}</div>
+      {% if summary.overview %}
+      <div class="overview">{{ summary.overview }}</div>
+      {% endif %}
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi">
+        <div class="kpi-label">消息总数</div>
+        <div class="kpi-val">{{ stats.total_messages }}</div>
+        <div class="kpi-sub">条有效发言</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">活跃群友</div>
+        <div class="kpi-val">{{ stats.active_users }}</div>
+        <div class="kpi-sub">人参与水群</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">活跃高峰</div>
+        <div class="kpi-val">{{ "%02d:00"|format(stats.peak_hour) }}</div>
+        <div class="kpi-sub">最热闹时段</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">群聊氛围</div>
+        <div class="kpi-val" style="font-size: 18px; margin-top: 3px;">{{ summary.vibe }}</div>
+        <div class="kpi-sub">AI 综合感知</div>
+      </div>
+    </div>
+
+    {% if summary.topics %}
+    <div class="card">
+      <div class="section-title"><span class="section-dot"></span>核心热点话题</div>
+      <div class="topics">
+        {% for t in summary.topics %}
+        <div class="topic-item">
+          <div class="topic-head">
+            <span class="topic-title">{{ loop.index }}. {{ t.title }}</span>
+            <span class="heat-tag {% if t.heat == '高' %}heat-high{% endif %}">热度 · {{ t.heat or '中' }}</span>
+          </div>
+          <div class="topic-summary">{{ t.summary }}</div>
+          {% if t.participants %}
+          <div class="topic-people">参与：{{ t.participants | join("、") }}</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="two-col">
+      <div class="card">
+        <div class="section-title"><span class="section-dot" style="background:#eab308;"></span>今日金句</div>
+        {% if summary.golden_quotes %}
+        <div class="quote-list">
+          {% for q in summary.golden_quotes %}
+          <div class="quote-item">
+            <div class="quote-text">“{{ q.quote }}”</div>
+            <div class="quote-author">—— {{ q.speaker }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div style="font-size:13px;color:#9ca3af;">今天大家都很克制，暂无暴论入典~</div>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span class="section-dot" style="background:#f97316;"></span>水群龙王榜</div>
+        <div class="rank-list">
+          {% for s in stats.top_speakers %}
+          <div class="rank-row">
+            <span class="rank-num {% if loop.index == 1 %}top1{% endif %}">{{ loop.index }}</span>
+            <span class="rank-name">{{ s.nickname }}</span>
+            <span class="rank-cnt">{{ s.count }} 条</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span class="section-dot" style="background:#10b981;"></span>24 小时发言分布</div>
+      <div class="bars">
+        {% for cnt in stats.hourly %}
+        {% set pct = (cnt * 100 / stats.max_hourly) | round | int %}
+        <div class="bar-col">
+          <div class="bar-fill {% if loop.index0 == stats.peak_hour and cnt > 0 %}peak{% endif %}"
+               style="height: {{ [pct, 5] | max }}%;"></div>
+          <div class="bar-lbl">{% if loop.index0 % 3 == 0 %}{{ loop.index0 }}{% else %}&nbsp;{% endif %}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="footer">Generated by HoshinoBot · dailySum (DeepSeek) · 回复「今日词云」可查看高频词</div>
+  </div>
+</div>
+</body>
+</html>

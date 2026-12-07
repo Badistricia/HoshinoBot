@@ -144,3 +144,11 @@ venv.bak/
 /hoshino/modules/dailySum/data/
 
 hoshino/modules/xsummary/temp/
+
+hoshino/modules/dailySum/secrets.json
+hoshino/modules/dailySum/temp/
+
+hoshino/modules/quotes/data/
+hoshino/modules/quotes/temp/
+hoshino/modules/weather/temp/
+hoshino/modules/remake/temp/
