@@ -24,7 +24,7 @@ sv_help = """
 - 每天 08:30 自动推送昨日群聊日报（活跃群）
 """.strip()
 
-sv = Service("dailysum", enable_on_default=True, bundle="通用", help_=sv_help)
+sv = Service("dailysum", enable_on_default=False, bundle="通用", help_=sv_help)
 
 # Initialize SQLite WAL database on load
 store.init_db()
