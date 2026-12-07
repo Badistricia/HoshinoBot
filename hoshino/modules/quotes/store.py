@@ -276,6 +276,23 @@ def _cleanup_image_files(images: List[str], data_dir: Optional[Path] = None) -> 
             logger.warning("Failed to remove quote image %s: %s", rel_path, exc)
 
 
+def update_saver_name(
+    group_id: int,
+    qid: int,
+    saver_name: str,
+    db_path: Optional[Path] = None,
+) -> None:
+    """Persist a lazily resolved saver_name back to SQLite for legacy quote rows."""
+    clean = (saver_name or "").strip()[:64]
+    if not clean:
+        return
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE quotes SET saver_name = ? WHERE group_id = ? AND id = ? AND saver_name = ''",
+            (clean, int(group_id), int(qid)),
+        )
+
+
 def delete_quote(
     group_id: int,
     qid: int,

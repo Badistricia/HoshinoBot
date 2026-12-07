@@ -165,6 +165,12 @@ async def _resolve_saver_name(bot, group_id: int, quote: Dict[str, Any]) -> str:
         if isinstance(info, dict):
             name = (info.get("card") or info.get("nickname") or "").strip()
             if name:
+                qid = quote.get("id")
+                if qid:
+                    try:
+                        store.update_saver_name(int(group_id), int(qid), name)
+                    except Exception:
+                        pass
                 return name
     except Exception as exc:
         sv.logger.debug("Lazy lookup saver_name failed for %s in group %s: %s", saver_id, group_id, exc)

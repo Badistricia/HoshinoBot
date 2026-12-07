@@ -25,7 +25,17 @@ cool_down = datetime.timedelta(minutes=3)  # 冷却时间
 expire = datetime.timedelta(minutes=2)
 
 temp = {}
+temp_ts = {}
 last_check = {}
+
+
+def _cleanup_expired_state():
+    now = datetime.datetime.now()
+    for k in [k for k, ts in temp_ts.items() if now - ts > expire * 2]:
+        temp_ts.pop(k, None)
+        temp.pop(k, None)
+    for k in [k for k, ts in last_check.items() if now - ts > cool_down * 2]:
+        last_check.pop(k, None)
 
 
 async def _send_song_fallback(bot, ev, song: dict):
@@ -83,14 +93,16 @@ async def choose_song(bot, ev):
         for idx in song_idx:
             if idx in song_dict:
                 await send_song(bot, ev, song_dict[idx])
-        del temp[key]
-        del last_check[str(ev.group_id)]
+        temp.pop(key, None)
+        temp_ts.pop(key, None)
+        last_check.pop(str(ev.group_id), None)
         # else:
         #     await bot.send(ev, '只能选择列表中有的歌曲哦', at_sender=True)
 
 
 @sv.on_prefix(('点歌', '搜歌曲', '我想听'))
 async def to_apply_for_title(bot, ev):
+    _cleanup_expired_state()
     cd_key = f'cd-{ev.group_id}-{ev.user_id}'
     if cd_key in last_check:
         intervals = datetime.datetime.now() - last_check[cd_key]
@@ -109,6 +121,7 @@ async def to_apply_for_title(bot, ev):
         if song_list:
             key = f'{ev.group_id}-{ev.user_id}'
             temp[key] = {}
+            temp_ts[key] = datetime.datetime.now()
             # _music = MessageSegment.music(type_=_type, id_=_id)
             msg = ['我找到了这些~!']
             flag = True
@@ -151,6 +164,7 @@ async def search_netease_cloud_music(bot, ev):
         if song_list:
             key = f'{ev.group_id}-{ev.user_id}'
             temp[key] = {}
+            temp_ts[key] = datetime.datetime.now()
             # _music = MessageSegment.music(type_=_type, id_=_id)
             msg = ['我找到了这些~!']
             for idx, song in enumerate(song_list):
@@ -187,6 +201,7 @@ async def search_qq_music(bot, ev):
         if song_list:
             key = f'{ev.group_id}-{ev.user_id}'
             temp[key] = {}
+            temp_ts[key] = datetime.datetime.now()
             # _music = MessageSegment.music(type_=_type, id_=_id)
             msg = ['我找到了这些~!']
             for idx, song in enumerate(song_list):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from hoshino import aiorequests
@@ -41,7 +41,7 @@ def _normalize_payload(payload: Any, source: str) -> Optional[Dict[str, Any]]:
     if not news_items:
         return None
 
-    now = datetime.now()
+    now = datetime.now(timezone(timedelta(hours=8)))
     date_str = str(data.get("date") or now.strftime("%Y-%m-%d")).strip()
     day_of_week = str(data.get("day_of_week") or _fallback_weekday(now)).strip()
     lunar_date = str(data.get("lunar_date") or "").strip()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from hoshino import Service
@@ -39,8 +39,11 @@ def _get_cache_lock() -> asyncio.Lock:
     return _cache_lock
 
 
+_CN_TZ = timezone(timedelta(hours=8))
+
+
 def _today_key() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    return datetime.now(_CN_TZ).strftime("%Y-%m-%d")
 
 
 async def _get_dailynews_payload(force_refresh: bool = False) -> Tuple[Any, bool]:

@@ -6,7 +6,7 @@ import base64
 import hashlib
 import logging
 import random
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -166,7 +166,7 @@ def build_daily_fortune(
     chara_hint: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Deterministically build a user's daily fortune payload from sha256(date + uid)."""
-    now = date_obj or datetime.now()
+    now = date_obj or datetime.now(timezone(timedelta(hours=8)))
     date_iso = now.strftime("%Y-%m-%d")
     date_display = f"{now.strftime('%Y年%m月%d日')} · {_WEEKDAYS_CN[now.weekday()]}"
 

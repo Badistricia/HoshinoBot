@@ -26,7 +26,7 @@ _MODE_META = {
     "pic": {
         "label": "多引擎搜图",
         "title": "反向搜图情报档案",
-        "subtitle": "SauceNAO · IQDB · Yandex 并发检索",
+        "subtitle": "SauceNAO · Yandex 并发检索",
         "list_title": "高相关出处命中",
     },
     "anime": {
@@ -38,7 +38,7 @@ _MODE_META = {
     "coser": {
         "label": "找鸡 / COSER 溯源",
         "title": "Coser 与原图出处研判",
-        "subtitle": "Yandex · SauceNAO · IQDB + AI 线索融合",
+        "subtitle": "Yandex · SauceNAO + AI 线索融合",
         "list_title": "多引擎原始网页线索",
     },
 }

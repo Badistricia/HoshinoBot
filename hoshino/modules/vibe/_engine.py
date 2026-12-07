@@ -12,6 +12,7 @@ from ._config import (
     COMMAND_KEYWORD_RE,
     COMMAND_PREFIX_RE,
     CQ_CODE_RE,
+    DAILY_EMOJI_LIMIT,
     DAILY_SPEAK_LIMIT,
     DEFAULT_EMOJI_POOL,
     ECHO_CONSECUTIVE_PROB,
@@ -151,7 +152,10 @@ class VibeEngine:
         state.last_text = text
         state.last_user_id = uid
 
-        emoji_ready = (ts - state.last_emoji_ts) >= EMOJI_COOLDOWN_SECONDS
+        emoji_ready = (
+            (ts - state.last_emoji_ts) >= EMOJI_COOLDOWN_SECONDS
+            and state.today_emoji_count < DAILY_EMOJI_LIMIT
+        )
         speak_ready = (
             (ts - state.last_speak_ts) >= SPEAK_COOLDOWN_SECONDS
             and state.today_speak_count < DAILY_SPEAK_LIMIT
@@ -236,6 +240,7 @@ class VibeEngine:
         return {
             "day_key": state.day_key,
             "today_emoji_count": state.today_emoji_count,
+            "daily_emoji_limit": DAILY_EMOJI_LIMIT,
             "today_speak_count": state.today_speak_count,
             "daily_speak_limit": DAILY_SPEAK_LIMIT,
             "emoji_cooldown_left": emoji_cd,

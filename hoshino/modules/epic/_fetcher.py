@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -251,7 +251,7 @@ async def fetch_epic_games() -> Dict[str, Any]:
 
     free_now = [g for g in games if g.get("is_free_now")]
     upcoming = [g for g in games if not g.get("is_free_now")]
-    now = datetime.now()
+    now = datetime.now(timezone(timedelta(hours=8)))
 
     return {
         "date": now.strftime("%Y-%m-%d"),
@@ -265,17 +265,18 @@ async def fetch_epic_games() -> Dict[str, Any]:
 
 def format_epic_text(games: Any) -> str:
     """Format Epic free games into plain text fallback when card rendering fails."""
+    _cn_today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
     if isinstance(games, dict):
         free_now = list(games.get("free_now") or [])
         upcoming = list(games.get("upcoming") or [])
-        date_str = str(games.get("date") or datetime.now().strftime("%Y-%m-%d"))
+        date_str = str(games.get("date") or _cn_today)
     elif isinstance(games, list):
         free_now = [g for g in games if isinstance(g, dict) and g.get("is_free_now")]
         upcoming = [g for g in games if isinstance(g, dict) and not g.get("is_free_now")]
-        date_str = datetime.now().strftime("%Y-%m-%d")
+        date_str = _cn_today
     else:
         free_now, upcoming = [], []
-        date_str = datetime.now().strftime("%Y-%m-%d")
+        date_str = _cn_today
 
     lines: List[str] = [f"【Epic 每周喜加一 · {date_str}】"]
 

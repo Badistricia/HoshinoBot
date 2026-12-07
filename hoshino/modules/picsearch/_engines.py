@@ -1041,12 +1041,10 @@ async def run_search_mode(
         tasks = [
             _run_guarded("Yandex", _search_yandex_impl(jpeg_bytes)),
             _run_guarded("SauceNAO", _search_saucenao_impl(jpeg_bytes)),
-            _run_guarded("IQDB", _search_iqdb_impl(jpeg_bytes)),
         ]
     else:
         tasks = [
             _run_guarded("SauceNAO", _search_saucenao_impl(jpeg_bytes)),
-            _run_guarded("IQDB", _search_iqdb_impl(jpeg_bytes)),
             _run_guarded("Yandex", _search_yandex_impl(jpeg_bytes)),
         ]
 

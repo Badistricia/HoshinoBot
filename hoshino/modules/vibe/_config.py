@@ -6,6 +6,7 @@ from typing import Dict, List, Tuple
 
 # 冷却时间（秒）与每日上限
 EMOJI_COOLDOWN_SECONDS: int = 120
+DAILY_EMOJI_LIMIT: int = 25
 SPEAK_COOLDOWN_SECONDS: int = 480
 DAILY_SPEAK_LIMIT: int = 15
 
@@ -79,7 +80,8 @@ URL_RE = re.compile(r"https?://", re.IGNORECASE)
 PURE_DIGIT_OR_SYMBOL_RE = re.compile(r"^[\d\W_]+$")
 COMMAND_PREFIX_RE = re.compile(r"^[/!！.#。\\]")
 COMMAND_KEYWORD_RE = re.compile(
-    r"(?:点歌|搜图|搜番|找鸡|kfc|语录|入典|天气|重开|日报|周报|词云|早报|运势|"
+    r"(?:点歌|搜歌曲|我想听|搜图|识图|搜番|查番|找鸡|kfc|语录|入典|导入精华|同步精华|"
+    r"天气|重开|日报|周报|词云|早报|刷新早报|摸鱼|运势|抽签|人品|epic|喜加一|v我50|疯狂星期四|"
     r"启用|禁用|重载|重启|lssv|护头|夺舍|vibe|互动状态)",
     re.IGNORECASE,
 )

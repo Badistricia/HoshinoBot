@@ -42,7 +42,7 @@ async def vibe_status(bot, ev: CQEvent):
     status = _engine.get_status(ev.group_id)
     msg = (
         f"[vibe 状态] ({status['day_key']})\n"
-        f"今日贴表情：{status['today_emoji_count']} 次\n"
+        f"今日贴表情：{status['today_emoji_count']} / {status['daily_emoji_limit']} 次\n"
         f"今日插嘴/复读：{status['today_speak_count']} / {status['daily_speak_limit']} 次\n"
         f"贴表情冷却：{_format_cd(status['emoji_cooldown_left'])}\n"
         f"发言冷却：{_format_cd(status['speak_cooldown_left'])}"

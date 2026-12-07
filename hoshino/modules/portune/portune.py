@@ -2,7 +2,7 @@
 """Daily omikuji / fortune plugin with 2x Retina Japanese card rendering."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
 
 from hoshino import Service, priv
@@ -56,7 +56,7 @@ async def _handle_draw(bot: HoshinoBot, ev: CQEvent, chara_hint: Optional[str] =
     gid = int(getattr(ev, "group_id", 0) or 0)
     uid = int(ev.user_id)
     lmt_key = f"{gid}-{uid}"
-    now = datetime.now()
+    now = datetime.now(timezone(timedelta(hours=8)))
     today_iso = now.strftime("%Y-%m-%d")
     _prune_record_if_new_day(today_iso)
 
