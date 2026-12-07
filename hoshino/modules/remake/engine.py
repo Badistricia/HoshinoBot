@@ -116,6 +116,7 @@ class LifeSummary:
     epitaph: str
     base_stats: Dict[str, int] = field(default_factory=dict)
     final_stats: Dict[str, int] = field(default_factory=dict)
+    all_achievement_ids: List[int] = field(default_factory=list)
 
 
 class ThemeDataset:
@@ -335,6 +336,7 @@ class ThemeDataset:
 
 
 _DATASET_CACHE: Dict[str, ThemeDataset] = {}
+_ACHIEVEMENT_CATALOG_CACHE: Dict[str, Dict[int, AchievementItem]] = {}
 
 
 def load_dataset(theme: str = DEFAULT_THEME) -> ThemeDataset:
@@ -344,6 +346,41 @@ def load_dataset(theme: str = DEFAULT_THEME) -> ThemeDataset:
             theme_dir = DATA_ROOT / DEFAULT_THEME
         _DATASET_CACHE[theme] = ThemeDataset(theme_dir)
     return _DATASET_CACHE[theme]
+
+
+def get_reincarnation_title(ach_count: int) -> Tuple[str, str]:
+    """Return (title_text, tier_class) based on cumulative unlocked achievement count."""
+    n = max(0, int(ach_count))
+    if n < 5:
+        return ("初入轮回", "t0")
+    if n < 15:
+        return ("红尘旅人", "t1")
+    if n < 30:
+        return ("百世行者", "t2")
+    if n < 50:
+        return ("因果织梦者", "t3")
+    if n < 80:
+        return ("逆命真君", "t4")
+    return ("诸天大能", "t5")
+
+
+def get_achievement_catalog(theme: str = DEFAULT_THEME) -> Dict[int, AchievementItem]:
+    """Return full {achievement_id: AchievementItem} mapping for the given theme."""
+    if theme not in _ACHIEVEMENT_CATALOG_CACHE:
+        dataset = load_dataset(theme)
+        catalog: Dict[int, AchievementItem] = {}
+        for ach in dataset.achievements:
+            aid = int(ach["_id"])
+            g = int(ach["_grade"])
+            catalog[aid] = AchievementItem(
+                id=aid,
+                name=str(ach.get("name", "")),
+                description=str(ach.get("description", "")),
+                grade=g,
+                grade_label=GRADE_LABELS.get(g, "普通"),
+            )
+        _ACHIEVEMENT_CATALOG_CACHE[theme] = catalog
+    return _ACHIEVEMENT_CATALOG_CACHE[theme]
 
 
 # ---------------------------------------------------------------------------
@@ -1420,4 +1457,5 @@ def simulate_life(
         epitaph=epitaph,
         base_stats=base_stats,
         final_stats={k: prop[k] for k in ("CHR", "INT", "STR", "MNY", "SPR")},
+        all_achievement_ids=[a.id for a in unlocked],
     )

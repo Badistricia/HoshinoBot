@@ -18,6 +18,8 @@ from .engine import (
     MAX_SINGLE_STAT,
     TOTAL_STAT_POINTS,
     check_talent_conflicts,
+    get_achievement_catalog,
+    get_reincarnation_title,
     get_talent_items,
     roll_candidate_talents,
     roll_initial_talents,
@@ -25,7 +27,9 @@ from .engine import (
 )
 from .renderer import render_remake_card
 from .store import (
+    get_group_leaderboard,
     get_or_create_player,
+    get_player_profile,
     get_roll_session,
     init_db,
     record_remake_run,
@@ -43,6 +47,8 @@ sv_help = (
     "人生重开模拟器 v2（2x 高清档案卡 · 永久天赋与 6 选 3）：\n"
     "- [人生重开 / 重开 / remake] 携带当前永久天赋开启新人生\n"
     "- [人生重开 颜 智 体 家] 自定义四项初始属性（每项 0~10，总和为 20），例：人生重开 6 6 4 4\n"
+    "- [重开成就 / 我的成就 / 成就图鉴] 查看个人轮回称号与成就收集图鉴\n"
+    "- [重开排行 / 重开排行 成就] 查看本群最高分或成就收集 Top 10\n"
     "- 每日有 5 次新天赋池机会（评级越高越易出史诗/传说），引用回复结算图发送 3 个编号（如 1 2 5）即可更换下世永久天赋"
 )
 
@@ -137,6 +143,12 @@ async def _run_and_send(
         used_today = int(player["daily_roll_count"]) if player["daily_roll_date"] == today_str else 0
         want_pool = used_today < DAILY_ROLL_LIMIT
 
+        unlocked_ids_this_run = (
+            summary.all_achievement_ids
+            if summary.all_achievement_ids
+            else [a.id for a in summary.achievements]
+        )
+
         run_state = record_remake_run(
             group_id=group_id,
             user_id=user_id,
@@ -145,7 +157,13 @@ async def _run_and_send(
             final_age=summary.final_age,
             consume_roll=want_pool,
             daily_limit=DAILY_ROLL_LIMIT,
+            player_name=player_name,
+            unlocked_ach_ids=unlocked_ids_this_run,
         )
+
+        ach_catalog = get_achievement_catalog()
+        total_ach_count = int(run_state["total_achievements"])
+        reincarnation_title, _ = get_reincarnation_title(total_ach_count)
 
         talent_pool: Optional[List[Dict[str, Any]]] = None
         if run_state["consumed"]:
@@ -176,6 +194,10 @@ async def _run_and_send(
             daily_roll_count=run_state["daily_roll_count"],
             daily_roll_limit=DAILY_ROLL_LIMIT,
             tms=run_state["tms"],
+            reincarnation_title=reincarnation_title,
+            total_achievements=total_ach_count,
+            catalog_total=len(ach_catalog),
+            new_achievement_ids=run_state["newly_unlocked_ids"],
         )
         res = await bot.send(ev, MessageSegment.image(out_path.as_uri()))
 
@@ -269,3 +291,81 @@ async def on_reply_pick_talents(bot, ev: CQEvent) -> None:
         ev,
         f"✅ 已锁定新天赋：{summary_str}\n发送「人生重开」或「人生重开 颜 智 体 财」开启下一世~",
     )
+
+
+@sv.on_fullmatch(("重开成就", "我的成就", "成就图鉴"))
+async def cmd_remake_achievements(bot, ev: CQEvent) -> None:
+    profile = get_player_profile(int(ev.group_id), int(ev.user_id))
+    if profile is None or int(profile["tms"]) <= 0:
+        await bot.send(ev, "你还没有开启过轮回哦，发送「人生重开」开始第一世吧~")
+        return
+
+    catalog = get_achievement_catalog()
+    catalog_total = len(catalog)
+    unlocked_items = [catalog[aid] for aid in profile["unlocked_achievements"] if aid in catalog]
+    unlocked_items.sort(key=lambda a: (-a.grade, a.id))
+
+    n = len(unlocked_items)
+    pct = round((n / catalog_total) * 100, 1) if catalog_total > 0 else 0.0
+    title_text, _ = get_reincarnation_title(n)
+    display_name = profile["player_name"] or _get_player_name(ev)
+
+    grade_counts = {0: 0, 1: 0, 2: 0, 3: 0}
+    for item in unlocked_items:
+        grade_counts[item.grade] = grade_counts.get(item.grade, 0) + 1
+
+    lines = [
+        f"📜 {display_name} 的轮回成就图鉴",
+        f"称号：【{title_text}】 · 收集进度：{n}/{catalog_total} ({pct}%)",
+        f"累计重开：{profile['tms']} 世 · 最高分：{profile['best_score']} · 最高寿命：{profile['best_age']} 岁",
+        (
+            f"品质分布：传说 {grade_counts[3]} | 史诗 {grade_counts[2]} "
+            f"| 稀有 {grade_counts[1]} | 普通 {grade_counts[0]}"
+        ),
+    ]
+
+    if unlocked_items:
+        featured = unlocked_items[:15]
+        ach_str = " / ".join(f"[{a.grade_label}]{a.name}" for a in featured)
+        if n > len(featured):
+            ach_str += f" …等共 {n} 项"
+        lines.append(f"精选已解锁：{ach_str}")
+    else:
+        lines.append("暂未解锁任何成就，继续轮回探索奇遇吧~")
+
+    await bot.send(ev, "\n".join(lines))
+
+
+@sv.on_prefix(("重开排行", "人生排行", "重开榜"))
+async def cmd_remake_leaderboard(bot, ev: CQEvent) -> None:
+    raw_arg = ev.message.extract_plain_text().strip()
+    sort_by = "achievements" if ("成就" in raw_arg or "图鉴" in raw_arg) else "score"
+
+    rows = get_group_leaderboard(int(ev.group_id), sort_by=sort_by, limit=10)
+    if not rows:
+        await bot.send(ev, "本群还没有人重开过哦，快来发送「人生重开」抢占榜首~")
+        return
+
+    catalog_total = len(get_achievement_catalog())
+    header = (
+        "🏆 本群人生重开排行榜（按成就收集）"
+        if sort_by == "achievements"
+        else "🏆 本群人生重开排行榜（按最高分）"
+    )
+    lines = [header]
+    for idx, row in enumerate(rows, start=1):
+        name = row["player_name"] or str(row["user_id"])
+        ach_cnt = int(row["total_achievements"])
+        title_text, _ = get_reincarnation_title(ach_cnt)
+        lines.append(
+            f"{idx}. {name}【{title_text}】 最高分 {row['best_score']} "
+            f"| {row['best_age']}岁 | 成就 {ach_cnt}/{catalog_total} | {row['tms']}世"
+        )
+
+    footer = (
+        "发送「重开排行」可按最高分排行"
+        if sort_by == "achievements"
+        else "发送「重开排行 成就」可按成就收集数排行"
+    )
+    lines.append(footer)
+    await bot.send(ev, "\n".join(lines))
