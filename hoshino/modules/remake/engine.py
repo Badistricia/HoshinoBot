@@ -167,6 +167,19 @@ class ThemeDataset:
         # Load hot-pluggable expansion packs from data/<theme>/packs/*.json
         self._load_packs()
 
+        # Precompute high/low stat condition affinity for each event (zero runtime regex overhead)
+        _high_re = re.compile(r"\b(CHR|INT|STR|MNY|SPR)\s*(?:>=|>)")
+        _low_re = re.compile(r"\b(CHR|INT|STR|MNY|SPR)\s*(?:<=|<)")
+        self.event_stat_affinity: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {}
+        for eid, ev in self.events.items():
+            inc_str = str(ev.get("include") or "")
+            if not inc_str:
+                continue
+            hi = tuple(dict.fromkeys(_high_re.findall(inc_str)))
+            lo = tuple(dict.fromkeys(_low_re.findall(inc_str)))
+            if hi or lo:
+                self.event_stat_affinity[eid] = (hi, lo)
+
         # Ensure mutual exclusions are symmetric across base & pack talents
         for tid, t_obj in self.talents.items():
             for other_id in list(t_obj["_exclusive"]):
@@ -179,14 +192,13 @@ class ThemeDataset:
         if isinstance(entry, int):
             return (entry, 1.0)
         if isinstance(entry, str):
-            if "*" in entry:
-                id_part, w_part = entry.split("*", 1)
-                try:
-                    return (int(id_part.strip()), max(0.0, float(w_part.strip())))
-                except ValueError:
-                    return None
+            parts = entry.split("*")
             try:
-                return (int(entry.strip()), 1.0)
+                eid = int(parts[0].strip())
+                w = 1.0
+                for wp in parts[1:]:
+                    w *= float(wp.strip())
+                return (eid, max(0.0, w))
             except ValueError:
                 return None
         return None
@@ -1121,7 +1133,16 @@ def simulate_life(
             exc = ev.get("exclude")
             if exc and check_condition(exc, ctx):
                 continue
-            eligible.append((eid, weight))
+            eff_weight = weight
+            if eff_weight < 1000.0:
+                aff = dataset.event_stat_affinity.get(eid)
+                if aff:
+                    hi_keys, lo_keys = aff
+                    if any(prop[k] >= 8 for k in hi_keys):
+                        eff_weight *= 4.0
+                    elif any(prop[k] <= 2 for k in lo_keys):
+                        eff_weight *= 3.0
+            eligible.append((eid, eff_weight))
 
         if eligible:
             eids = [x[0] for x in eligible]
@@ -1199,6 +1220,22 @@ def simulate_life(
                         if not tag:
                             tag = "奇遇"
                             style = "rare"
+                    aff = dataset.event_stat_affinity.get(chosen_eid)
+                    if aff:
+                        hi_keys, lo_keys = aff
+                        hi_hit = next((k for k in hi_keys if before_stats.get(k, 0) >= 8), None)
+                        lo_hit = next((k for k in lo_keys if before_stats.get(k, 0) <= 2), None)
+                        if hi_hit:
+                            score += 2.5
+                            if not tag:
+                                _hi_tags = {"INT": "智识", "CHR": "颜值", "STR": "体魄", "MNY": "豪门", "SPR": "心境"}
+                                tag = _hi_tags.get(hi_hit, "天赋异禀")
+                                style = "rare"
+                        elif lo_hit:
+                            score += 2.2
+                            if not tag:
+                                tag = "逆境"
+                                style = "bad"
 
                 _append_node(cur_age, combined_text, tag, style, score)
 
