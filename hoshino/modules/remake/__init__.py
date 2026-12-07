@@ -158,6 +158,7 @@ async def _run_and_send(
                     "description": t.description,
                     "grade": t.grade,
                     "grade_label": t.grade_label,
+                    "source": t.source,
                     "is_current": True,
                 }
                 for t in cur_items
@@ -260,7 +261,10 @@ async def on_reply_pick_talents(bot, ev: CQEvent) -> None:
 
     update_player_talents(int(ev.group_id), int(ev.user_id), selected_ids)
     items = get_talent_items(selected_ids)
-    summary_str = " / ".join(f"[{t.grade_label}]{t.name}" for t in items)
+    summary_str = " / ".join(
+        f"[{t.source}·{t.grade_label}]{t.name}" if t.source else f"[{t.grade_label}]{t.name}"
+        for t in items
+    )
     await bot.send(
         ev,
         f"✅ 已锁定新天赋：{summary_str}\n发送「人生重开」或「人生重开 颜 智 体 财」开启下一世~",

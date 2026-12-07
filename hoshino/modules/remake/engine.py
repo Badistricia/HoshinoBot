@@ -14,6 +14,7 @@ MAX_SINGLE_STAT = 10
 TOTAL_STAT_POINTS = 20
 MAX_SIM_AGE = 500
 DEFAULT_THEME = "default"
+CROSSOVER_TALENT_WEIGHT = 2.4
 
 DATA_ROOT = Path(__file__).resolve().parent / "data"
 
@@ -61,6 +62,7 @@ class TalentItem:
     grade: int
     grade_label: str
     triggered: bool = False
+    source: str = ""
 
 
 @dataclass
@@ -141,7 +143,64 @@ class ThemeDataset:
         # Normalize talents keyed by int id
         self.talents: Dict[int, Dict[str, Any]] = {}
         self.talents_by_grade: Dict[int, List[int]] = {0: [], 1: [], 2: [], 3: []}
-        for k, v in self.talents_raw.items():
+        self._merge_talents(self.talents_raw)
+
+        # Normalize age pools: age -> list[(event_id, weight)]
+        self.age_events: Dict[int, List[Tuple[int, float]]] = {}
+        for k, v in self.age_raw.items():
+            try:
+                age_num = int(v.get("age", k))
+            except (TypeError, ValueError):
+                continue
+            pool: List[Tuple[int, float]] = []
+            for entry in v.get("event", []):
+                parsed = self._parse_age_event_entry(entry)
+                if parsed is not None:
+                    pool.append(parsed)
+            self.age_events[age_num] = pool
+
+        # Normalize achievements
+        self.achievements: List[Dict[str, Any]] = []
+        self._achievements_index: Dict[int, int] = {}
+        self._merge_achievements(self.achievements_raw)
+
+        # Load hot-pluggable expansion packs from data/<theme>/packs/*.json
+        self._load_packs()
+
+        # Ensure mutual exclusions are symmetric across base & pack talents
+        for tid, t_obj in self.talents.items():
+            for other_id in list(t_obj["_exclusive"]):
+                other = self.talents.get(other_id)
+                if other is not None:
+                    other["_exclusive"].add(tid)
+
+    @staticmethod
+    def _parse_age_event_entry(entry: Any) -> Optional[Tuple[int, float]]:
+        if isinstance(entry, int):
+            return (entry, 1.0)
+        if isinstance(entry, str):
+            if "*" in entry:
+                id_part, w_part = entry.split("*", 1)
+                try:
+                    return (int(id_part.strip()), max(0.0, float(w_part.strip())))
+                except ValueError:
+                    return None
+            try:
+                return (int(entry.strip()), 1.0)
+            except ValueError:
+                return None
+        return None
+
+    def _merge_talents(self, raw_talents: Any) -> None:
+        if isinstance(raw_talents, dict):
+            pairs = list(raw_talents.items())
+        elif isinstance(raw_talents, list):
+            pairs = [(None, v) for v in raw_talents if isinstance(v, dict)]
+        else:
+            return
+        for k, v in pairs:
+            if not isinstance(v, dict):
+                continue
             try:
                 tid = int(v.get("id", k))
             except (TypeError, ValueError):
@@ -158,39 +217,45 @@ class ThemeDataset:
             item = dict(v)
             item["_id"] = tid
             item["_exclusive"] = excl
-            grade = int(v.get("grade", 0))
-            item["_grade"] = max(0, min(3, grade))
-            self.talents[tid] = item
-            self.talents_by_grade[item["_grade"]].append(tid)
+            grade = max(0, min(3, int(v.get("grade", 0))))
+            item["_grade"] = grade
+            item["_source"] = str(v.get("source", "") or "").strip()
 
-        # Normalize age pools: age -> list[(event_id, weight)]
-        self.age_events: Dict[int, List[Tuple[int, float]]] = {}
-        for k, v in self.age_raw.items():
+            prev = self.talents.get(tid)
+            if prev is not None:
+                prev_grade = prev["_grade"]
+                if tid in self.talents_by_grade[prev_grade]:
+                    self.talents_by_grade[prev_grade].remove(tid)
+
+            self.talents[tid] = item
+            self.talents_by_grade[grade].append(tid)
+
+    def _merge_events(self, raw_events: Any) -> None:
+        if isinstance(raw_events, dict):
+            pairs = list(raw_events.items())
+        elif isinstance(raw_events, list):
+            pairs = [(None, v) for v in raw_events if isinstance(v, dict)]
+        else:
+            return
+        for k, v in pairs:
+            if not isinstance(v, dict):
+                continue
             try:
-                age_num = int(v.get("age", k))
+                eid = int(v.get("id", k))
             except (TypeError, ValueError):
                 continue
-            pool: List[Tuple[int, float]] = []
-            for entry in v.get("event", []):
-                if isinstance(entry, int):
-                    pool.append((entry, 1.0))
-                elif isinstance(entry, str):
-                    if "*" in entry:
-                        id_part, w_part = entry.split("*", 1)
-                        try:
-                            pool.append((int(id_part.strip()), max(0.0, float(w_part.strip()))))
-                        except ValueError:
-                            continue
-                    else:
-                        try:
-                            pool.append((int(entry.strip()), 1.0))
-                        except ValueError:
-                            continue
-            self.age_events[age_num] = pool
+            self.events[eid] = v
 
-        # Normalize achievements
-        self.achievements: List[Dict[str, Any]] = []
-        for k, v in self.achievements_raw.items():
+    def _merge_achievements(self, raw_achievements: Any) -> None:
+        if isinstance(raw_achievements, dict):
+            pairs = list(raw_achievements.items())
+        elif isinstance(raw_achievements, list):
+            pairs = [(None, v) for v in raw_achievements if isinstance(v, dict)]
+        else:
+            return
+        for k, v in pairs:
+            if not isinstance(v, dict):
+                continue
             try:
                 aid = int(v.get("id", k))
             except (TypeError, ValueError):
@@ -198,7 +263,63 @@ class ThemeDataset:
             item = dict(v)
             item["_id"] = aid
             item["_grade"] = max(0, min(3, int(v.get("grade", 0))))
-            self.achievements.append(item)
+            if aid in self._achievements_index:
+                self.achievements[self._achievements_index[aid]] = item
+            else:
+                self._achievements_index[aid] = len(self.achievements)
+                self.achievements.append(item)
+
+    def _merge_age_inject(self, raw_injects: Any) -> None:
+        if not isinstance(raw_injects, list):
+            return
+        for block in raw_injects:
+            if not isinstance(block, dict):
+                continue
+            ages_spec = block.get("ages")
+            events_spec = block.get("events")
+            if not isinstance(ages_spec, list) or not isinstance(events_spec, list) or not ages_spec:
+                continue
+            parsed_events: List[Tuple[int, float]] = []
+            for entry in events_spec:
+                parsed = self._parse_age_event_entry(entry)
+                if parsed is not None:
+                    parsed_events.append(parsed)
+            if not parsed_events:
+                continue
+            try:
+                if len(ages_spec) == 2:
+                    start_age, end_age = int(ages_spec[0]), int(ages_spec[1])
+                    if start_age <= end_age:
+                        target_ages = list(range(start_age, end_age + 1))
+                    else:
+                        target_ages = [start_age, end_age]
+                else:
+                    target_ages = [int(a) for a in ages_spec]
+            except (TypeError, ValueError):
+                continue
+            for age_num in target_ages:
+                pool = self.age_events.setdefault(age_num, [])
+                pool.extend(parsed_events)
+
+    def _load_packs(self) -> None:
+        packs_dir = self.theme_dir / "packs"
+        if not packs_dir.is_dir():
+            return
+        for pack_path in sorted(packs_dir.glob("*.json")):
+            try:
+                pack_data = json.loads(pack_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(pack_data, dict):
+                continue
+            if "talents" in pack_data:
+                self._merge_talents(pack_data["talents"])
+            if "events" in pack_data:
+                self._merge_events(pack_data["events"])
+            if "age_inject" in pack_data:
+                self._merge_age_inject(pack_data["age_inject"])
+            if "achievements" in pack_data:
+                self._merge_achievements(pack_data["achievements"])
 
 
 _DATASET_CACHE: Dict[str, ThemeDataset] = {}
@@ -385,7 +506,11 @@ def _draw_talents_weighted(
         ]
         if not pool:
             continue
-        tid = rng.choice(pool)
+        pool_weights = [
+            CROSSOVER_TALENT_WEIGHT if dataset.talents[tid].get("_source") else 1.0
+            for tid in pool
+        ]
+        tid = rng.choices(pool, weights=pool_weights, k=1)[0]
         t_obj = dataset.talents[tid]
         if avoid_mutual_exclusion and (t_obj["_exclusive"] & chosen_ids):
             continue
@@ -460,6 +585,7 @@ def roll_candidate_talents(
             "description": str(t.get("description", "")),
             "grade": t["_grade"],
             "grade_label": GRADE_LABELS.get(t["_grade"], "普通"),
+            "source": t.get("_source", ""),
         }
         for t in chosen
     ]
@@ -505,6 +631,7 @@ def get_talent_items(
                 grade=g,
                 grade_label=GRADE_LABELS.get(g, "普通"),
                 triggered=False,
+                source=t.get("_source", ""),
             )
         )
     return items
@@ -727,6 +854,21 @@ def simulate_life(
                         pass
             triggered_talents.add(t["_id"])
 
+    # Hook 90032 (死猫): start with STR = 1 and 8 extra lives (9 lives total)
+    if 90032 in talent_ids:
+        prop["STR"] = 1
+        triggered_talents.add(90032)
+
+    cat_lives = 8 if 90032 in talent_ids else 0
+    totem_available = 90031 in talent_ids
+    mantle_available = 90033 in talent_ids
+    last_mantle_phase = 0
+    grease_available = 90024 in talent_ids
+    stranger_charges = 2 if 90036 in talent_ids else 0
+    gros_michel_extinct = False
+    cavendish_destroyed = False
+    lotto_exploded = False
+
     high_stats: Dict[str, int] = {
         "HAGE": prop["AGE"],
         "HCHR": prop["CHR"],
@@ -845,9 +987,98 @@ def simulate_life(
     timeline_all: List[TimelineNode] = []
     order_seq = 0
     total_events_triggered = 0
+    stat_keys_5 = ("CHR", "INT", "STR", "MNY", "SPR")
 
-    while prop["LIF"] > 0 and prop["AGE"] <= MAX_SIM_AGE:
+    def _append_node(age: int, text: str, tag: str, style: str, score: float) -> None:
+        nonlocal order_seq
+        timeline_all.append(
+            TimelineNode(
+                age=age,
+                text=text,
+                tag=tag,
+                style=style,
+                score=score,
+                order=order_seq,
+            )
+        )
+        order_seq += 1
+
+    def _try_revive(age: int) -> bool:
+        """Attempt cheat-death hooks in strict priority order:
+        神圣斗篷(90033) -> 不死图腾(90031) -> 脚底抹油(90024) -> 神秘陌生人(90036) -> 死猫(90032).
+        """
+        nonlocal mantle_available, totem_available, grease_available, stranger_charges, cat_lives
+        if prop["LIF"] > 0:
+            return True
+
+        if mantle_available:
+            mantle_available = False
+            prop["LIF"] = 1
+            triggered_events.add(900902)
+            triggered_talents.add(90033)
+            _update_extremes()
+            _append_node(age, "【神圣斗篷】圣盾破碎，无伤化解了致命灾祸", "免死", "talent", 7.5)
+            return True
+
+        if totem_available:
+            totem_available = False
+            prop["LIF"] = 1
+            prop["STR"] += 2
+            prop["SPR"] += 1
+            triggered_events.add(900901)
+            triggered_talents.add(90031)
+            _update_extremes()
+            _append_node(age, "【不死图腾】金光炸裂！图腾替你挡下了必死之劫", "免死", "talent", 7.5)
+            return True
+
+        if grease_available:
+            grease_available = False
+            prop["LIF"] = 1
+            prop["SPR"] += 1
+            triggered_events.add(900904)
+            triggered_talents.add(90024)
+            _update_extremes()
+            _append_node(age, "【脚底抹油】三十六计走为上计，你以极帅的姿势逃过一劫", "免死", "talent", 7.0)
+            return True
+
+        if stranger_charges > 0 and rng.random() < 0.45:
+            stranger_charges -= 1
+            prop["LIF"] = 1
+            triggered_events.add(900905)
+            triggered_talents.add(90036)
+            _update_extremes()
+            _append_node(age, "【神秘陌生人】一阵神秘的吉他声响起，风衣客现身替你摆平了绝境", "免死", "talent", 7.5)
+            return True
+
+        if cat_lives > 0:
+            cat_lives -= 1
+            prop["LIF"] = 1
+            triggered_events.add(900903)
+            triggered_talents.add(90032)
+            _update_extremes()
+            _append_node(
+                age,
+                f"【死猫】九命发动！你原地复活了（剩余 {cat_lives} 条命）",
+                "复活",
+                "talent",
+                7.5,
+            )
+            return True
+
+        return False
+
+    loop_guard = 0
+    while prop["LIF"] > 0 and prop["AGE"] <= MAX_SIM_AGE and loop_guard < MAX_SIM_AGE * 3:
+        loop_guard += 1
         cur_age = prop["AGE"]
+
+        # Hook 90033 (神圣斗篷): refresh 1 shield whenever cur_age // 25 advances
+        if 90033 in talent_ids:
+            cur_mantle_phase = cur_age // 25
+            if cur_mantle_phase != last_mantle_phase:
+                mantle_available = True
+                last_mantle_phase = cur_mantle_phase
+
         ctx = _make_ctx()
 
         for t in drawn_talents:
@@ -859,21 +1090,19 @@ def simulate_life(
                 triggered_talents.add(tid)
                 if isinstance(t.get("effect"), dict) and t["effect"]:
                     _apply_effect(t["effect"])
-                    timeline_all.append(
-                        TimelineNode(
-                            age=cur_age,
-                            text=f"天赋「{t['name']}」发动：{t.get('description', '')}",
-                            tag="天赋",
-                            style="talent",
-                            score=6.0,
-                            order=order_seq,
-                        )
+                    _append_node(
+                        cur_age,
+                        f"天赋「{t['name']}」发动：{t.get('description', '')}",
+                        "天赋",
+                        "talent",
+                        6.0,
                     )
-                    order_seq += 1
                     ctx = _make_ctx()
 
         if prop["LIF"] <= 0:
-            break
+            if not _try_revive(cur_age):
+                break
+            ctx = _make_ctx()
 
         pool = dataset.age_events.get(cur_age, [])
         eligible: List[Tuple[int, float]] = []
@@ -898,12 +1127,41 @@ def simulate_life(
             eids = [x[0] for x in eligible]
             weights = [x[1] for x in eligible]
             chosen_eid = rng.choices(eids, weights=weights, k=1)[0]
+            before_stats = {k: prop[k] for k in stat_keys_5}
             texts, hit_branch, delta_mag = _execute_event(chosen_eid)
             total_events_triggered += 1
 
+            stat_deltas = {k: prop[k] - before_stats[k] for k in stat_keys_5}
+            net_gain = sum(stat_deltas.values())
+            crit_triggered = False
+
+            # Hook 90030 (珠光莲花): 25% chance to double positive stat gains on net positive events
+            if 90030 in talent_ids and net_gain > 0 and rng.random() < 0.25:
+                for k, dv in stat_deltas.items():
+                    if dv > 0:
+                        prop[k] += dv
+                        delta_mag += dv
+                crit_triggered = True
+                triggered_talents.add(90030)
+
+            # Hook 90022 (经验修补): INT gain also repairs STR +1
+            if 90022 in talent_ids and stat_deltas["INT"] > 0:
+                prop["STR"] += 1
+                triggered_talents.add(90022)
+
+            # Hook 90016 (卡文迪什状态): net positive gain grants +1 to highest stat
+            if 90016 in talent_ids and gros_michel_extinct and not cavendish_destroyed and net_gain > 0:
+                main_stat = max(stat_keys_5, key=lambda k: prop[k])
+                prop[main_stat] += 1
+
+            _update_extremes()
+
             combined_text = " ".join(texts).strip()
+            if crit_triggered and combined_text:
+                combined_text = f"{combined_text}（珠光暴击！）"
+
+            is_lethal = prop["LIF"] <= 0
             if combined_text:
-                is_death = prop["LIF"] <= 0
                 score = 1.0
                 tag = ""
                 style = "normal"
@@ -912,10 +1170,10 @@ def simulate_life(
                     tag = "出生"
                     style = "rare"
                     score = 10.0
-                elif is_death:
-                    tag = "终章"
-                    style = "ending"
-                    score = 10.0
+                elif is_lethal:
+                    tag = "险境"
+                    style = "bad"
+                    score = 6.5
                 else:
                     if cur_age >= 100:
                         score += 4.0
@@ -926,6 +1184,11 @@ def simulate_life(
                         if not tag:
                             tag = "分支"
                             style = "branch"
+                    if crit_triggered:
+                        score += 2.5
+                        if not tag:
+                            tag = "暴击"
+                            style = "talent"
                     if delta_mag >= 3:
                         score += 2.5
                         if not tag:
@@ -937,20 +1200,88 @@ def simulate_life(
                             tag = "奇遇"
                             style = "rare"
 
-                timeline_all.append(
-                    TimelineNode(
-                        age=cur_age,
-                        text=combined_text,
-                        tag=tag,
-                        style=style,
-                        score=score,
-                        order=order_seq,
-                    )
-                )
-                order_seq += 1
+                _append_node(cur_age, combined_text, tag, style, score)
+
+            if is_lethal:
+                if not _try_revive(cur_age):
+                    if timeline_all:
+                        timeline_all[-1].tag = "终章"
+                        timeline_all[-1].style = "ending"
+                        timeline_all[-1].score = 10.0
+                    break
 
         if prop["LIF"] <= 0:
-            break
+            if not _try_revive(cur_age):
+                break
+
+        # End-of-year passive & probabilistic talent hooks (while alive)
+        # Hook 90008 (利滚利): age >= 20, every 5 years, if MNY >= 6 -> MNY += 2
+        if 90008 in talent_ids and cur_age >= 20 and cur_age % 5 == 0 and prop["MNY"] >= 6:
+            prop["MNY"] += 2
+            triggered_talents.add(90008)
+
+        # Hook 90009 (代谢增速器): age > 0, every 4 years -> STR += 1, SPR += 1
+        if 90009 in talent_ids and cur_age > 0 and cur_age % 4 == 0:
+            prop["STR"] += 1
+            prop["SPR"] += 1
+            triggered_talents.add(90009)
+
+        # Hook 90012 (白痴学者): age >= 12 and INT <= 3 -> 25% chance random MNY/CHR/SPR +2
+        if 90012 in talent_ids and cur_age >= 12 and prop["INT"] <= 3 and rng.random() < 0.25:
+            lucky_stat = rng.choice(("MNY", "CHR", "SPR"))
+            prop[lucky_stat] += 2
+            triggered_talents.add(90012)
+
+        # Hook 90016 (大麦克香蕉 -> 卡文迪什)
+        if 90016 in talent_ids:
+            if not gros_michel_extinct:
+                if cur_age >= 16 and rng.random() < (1.0 / 6.0):
+                    gros_michel_extinct = True
+                    triggered_events.add(900906)
+                    triggered_talents.add(90016)
+                    _append_node(
+                        cur_age,
+                        "【大麦克香蕉】灭绝！但冥冥中解锁了传奇【卡文迪什】",
+                        "异变",
+                        "talent",
+                        7.5,
+                    )
+            elif not cavendish_destroyed:
+                if rng.random() < 0.001:
+                    cavendish_destroyed = True
+                    triggered_events.add(900907)
+                    _append_node(
+                        cur_age,
+                        "【卡文迪什】千分之一的概率降临！你的传奇香蕉化作金光自毁消散",
+                        "奇迹",
+                        "rare",
+                        8.5,
+                    )
+
+        # Hook 90034 (银河大乐透): age >= 15, not exploded, 15% trigger (75% jackpot / 25% explode)
+        if 90034 in talent_ids and cur_age >= 15 and not lotto_exploded and rng.random() < 0.15:
+            triggered_talents.add(90034)
+            if rng.random() < 0.75:
+                for k in rng.sample(stat_keys_5, 2):
+                    prop[k] += 2
+            else:
+                prop["MNY"] -= 3
+                prop["STR"] -= 2
+                prop["SPR"] -= 2
+                lotto_exploded = True
+                triggered_events.add(900908)
+                _append_node(
+                    cur_age,
+                    "【银河大乐透】乐透当场炸毁，存款与精力瞬间蒸发！",
+                    "波折",
+                    "bad",
+                    7.0,
+                )
+
+        # Hook 90015 (钢铁意志): floor SPR at 2 if <= 0 after year resolution
+        if 90015 in talent_ids and prop["SPR"] <= 0:
+            prop["SPR"] = 2
+            triggered_talents.add(90015)
 
         if prop["AGE"] == cur_age:
             prop["AGE"] += 1
@@ -1024,6 +1355,7 @@ def simulate_life(
             grade=t["_grade"],
             grade_label=GRADE_LABELS.get(t["_grade"], "普通"),
             triggered=(t["_id"] in triggered_talents),
+            source=t.get("_source", ""),
         )
         for t in drawn_talents
     ]

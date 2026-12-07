@@ -197,6 +197,23 @@
     font-weight: 800;
     line-height: 1.25;
   }
+  .talent-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .talent-source {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(120, 95, 65, 0.11);
+    color: #6b5336;
+    border: 1px solid rgba(140, 110, 74, 0.28);
+    white-space: nowrap;
+    line-height: 1.35;
+  }
   .talent-rarity {
     font-size: 10px;
     font-weight: 700;
@@ -367,6 +384,10 @@
     background: #faf5ff;
     border-color: #e9d5ff;
   }
+  .tl-row.ev-bad {
+    background: #fff7ed;
+    border-color: #fed7aa;
+  }
   .tl-row.ev-ending {
     background: #fef2f2;
     border-color: #fecaca;
@@ -408,6 +429,7 @@
   .ev-rare .ev-tag { background: #d97706; }
   .ev-branch .ev-tag { background: #0284c7; }
   .ev-talent .ev-tag { background: #7c3aed; }
+  .ev-bad .ev-tag { background: #c2410c; }
   .ev-ending .ev-tag { background: #991b1b; }
 
   /* Next-life 6-choose-3 Talent Pool */
@@ -603,7 +625,10 @@
           <div class="talent-pill talent-g{{ talent.grade }}">
             <div class="talent-top">
               <span class="talent-name">{{ talent.name }}</span>
-              <span class="talent-rarity">{{ talent.grade_label }}</span>
+              <span class="talent-badges">
+                {% if talent.source %}<span class="talent-source">{{ talent.source }}</span>{% endif %}
+                <span class="talent-rarity">{{ talent.grade_label }}</span>
+              </span>
             </div>
             <div class="talent-desc">{{ talent.description }}</div>
           </div>
@@ -693,7 +718,10 @@
                   <span class="origin-badge {{ 'origin-cur' if item.is_current else 'origin-new' }}">{{ "原" if item.is_current else "新" }}</span>
                   <span class="pool-name">{{ item.name }}</span>
                 </span>
-                <span class="talent-rarity">{{ item.grade_label }}</span>
+                <span class="talent-badges">
+                  {% if item.source %}<span class="talent-source">{{ item.source }}</span>{% endif %}
+                  <span class="talent-rarity">{{ item.grade_label }}</span>
+                </span>
               </div>
               <div class="pool-desc">{{ item.description }}</div>
             </div>
