@@ -272,27 +272,48 @@ CITY_ALIASES: Dict[str, str] = {
 }
 
 
+_MAJOR_FEATURE_CODES = {"PPLC", "PPLA", "PPLA2", "PPLA3", "ADM1", "ADM2", "ADM3"}
+_BLOCKED_PSEUDO_PLACES = {
+    "火星", "月球", "月亮", "太阳", "水星", "金星", "木星", "土星", "天王星", "海王星",
+    "冥王星", "地球", "异世界", "二次元", "提瓦特", "艾泽拉斯", "兰德索尔", "霍心",
+}
+
+
+def _pick_best_city(results: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    valid = []
+    for item in results:
+        pop = int(item.get("population") or 0)
+        fcode = (item.get("feature_code") or "").upper()
+        # Reject tiny unnamed villages (e.g. 广东火星村) unless it is a recognized admin center or >=5000 pop
+        if pop >= 5000 or fcode in _MAJOR_FEATURE_CODES:
+            valid.append(item)
+    if not valid:
+        return None
+    valid.sort(key=lambda x: int(x.get("population") or 0), reverse=True)
+    return valid[0]
+
+
 async def _geocode(city: str, proxy_url: Optional[str] = None) -> Optional[Dict[str, Any]]:
     raw_query = city.strip()
-    if not raw_query:
+    if not raw_query or raw_query in _BLOCKED_PSEUDO_PLACES:
         return None
     query = CITY_ALIASES.get(raw_query, raw_query)
     if query == raw_query and len(raw_query) > 2 and raw_query.endswith(("市", "区", "县")):
         query = CITY_ALIASES.get(raw_query[:-1], raw_query)
     data = await _get_json(
         GEOCODING_URL,
-        {"name": query, "count": 1, "language": "zh", "format": "json"},
+        {"name": query, "count": 5, "language": "zh", "format": "json"},
         proxy_url=proxy_url,
     )
     results = data.get("results") or []
     if not results and len(query) > 2 and query.endswith(("市", "区", "县")):
         data = await _get_json(
             GEOCODING_URL,
-            {"name": query[:-1], "count": 1, "language": "zh", "format": "json"},
+            {"name": query[:-1], "count": 5, "language": "zh", "format": "json"},
             proxy_url=proxy_url,
         )
         results = data.get("results") or []
-    return results[0] if results else None
+    return _pick_best_city(results)
 
 
 async def fetch_weather(

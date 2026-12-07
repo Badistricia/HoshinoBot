@@ -12,13 +12,16 @@ from . import config
 
 CN_TZ = timezone(timedelta(hours=8))
 
-_CQ_RE = re.compile(r"\[CQ:[^\]]+\]")
+_CQ_NESTED_RE = re.compile(r"\[CQ:[a-zA-Z0-9_-]+(?:,(?:[^\[\]]|\[[^\]]*\])*)?\]")
+_CQ_RESIDUE_RE = re.compile(r",?(?:file|url|sub_type|file_size|summary|cache|proxy|timeout)=[^\s\]]+\]?")
 _URL_RE = re.compile(r"https?://\S+")
 
 
 def clean_message_text(raw: str) -> str:
-    """Strip CQ codes and collapse whitespace; return empty string if no meaningful text."""
-    text = _CQ_RE.sub("", raw or "")
+    """Strip CQ codes (including nested brackets like summary=[动画表情]) and collapse whitespace."""
+    text = raw or ""
+    text = _CQ_NESTED_RE.sub("", text)
+    text = _CQ_RESIDUE_RE.sub("", text)
     text = " ".join(text.split()).strip()
     return text
 

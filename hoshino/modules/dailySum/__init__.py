@@ -56,12 +56,17 @@ async def _get_group_name(bot, group_id: int) -> str:
 async def record_group_message(bot, ev):
     sender = ev.sender or {}
     nickname = sender.get("card") or sender.get("nickname") or str(ev.user_id)
+    plain_text = "".join(
+        seg.data.get("text", "") for seg in ev.message if seg.type == "text"
+    ).strip()
+    if not plain_text:
+        return
     try:
         store.record_message(
             group_id=ev.group_id,
             user_id=ev.user_id,
             nickname=nickname,
-            raw_content=str(ev.message),
+            raw_content=plain_text,
         )
     except Exception as exc:
         sv.logger.debug("Record group message failed: %s", exc)
