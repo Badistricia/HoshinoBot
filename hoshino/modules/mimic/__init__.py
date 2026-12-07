@@ -1,17 +1,25 @@
 import asyncio
 import base64
+import json
 import os
 import random
+import re
 import time
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
 import hoshino
 from hoshino import Service, priv
+from hoshino.typing import MessageSegment
 
 from . import store
+
+try:
+    from hoshino.util import chat_history
+except Exception:
+    chat_history = None
 
 sv_help = (
     "【夺舍 / 百变怪】\n"
@@ -38,17 +46,27 @@ RECENT_MIMIC_AVOID_SEC = 3 * 86400
 AUTO_TRIGGER_PROB = 0.025
 
 TAUNT_COOLDOWN_SEC = 60
-MIMIC_REPLY_MAX = 3
-MIMIC_REPLY_COOLDOWN_SEC = 180
-MIMIC_REPLY_PROB = 0.35
+MIMIC_REPLY_MAX = 5
+MIMIC_REPLY_COOLDOWN_SEC = 60
+MIMIC_REPLY_PROB = 0.55
+
+ROAM_MAX = 5
+ROAM_INTERVAL_MIN = 300
+ROAM_INTERVAL_MAX = 600
+ROAM_MEME_PROB = 0.30
+ROAM_MEME_MAX_BYTES = 4 * 1024 * 1024
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 ORIGINAL_AVATAR_PATH = os.path.join(DATA_DIR, "original_avatar.jpg")
 
-BUSTED_LINES = [
-    "呜哇！被 {name} 本尊当场抓包了！快逃，变回凯留——",
-    "糟了！{name} 发现我偷了他的头！还给你还给你，凯留溜了~",
-    "咕——居然被 {name} 识破了！下次一定藏得更好！",
+CAUGHT_STAGE1_LINES = [
+    "哈——！看什么看！我才是本尊，你这个冒牌货少来碰瓷！💢",
+    "嘶哈——！瞪什么瞪！我才是真正的 {name}，再乱艾特小心我哈你！",
+]
+
+CAUGHT_STAGE2_LINES = [
+    "🐾 亮出虎爪！警告你最后一次，再戳我真要挠人了啊！本尊的事你少管！",
+    "（举起小虎爪啪啪拍桌）🐾 哈啊——！都说了我才是本尊，再艾特一下试试？！",
 ]
 
 TAUNT_LINES = [
@@ -58,23 +76,22 @@ TAUNT_LINES = [
     "什么凯留？不认识，我一直都是群里的老实人。",
 ]
 
-CMD_PREFIXES = (
-    "/",
-    ".",
-    "!",
-    "！",
-    "#",
-    "夺舍",
-    "解除夺舍",
-    "护头",
-    "开启",
-    "禁用",
-    "lssv",
-    "help",
-    "帮助",
-    "重载插件",
-    "模块列表",
-    "重启bot",
+_URL_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
+_LONG_DIGITS_RE = re.compile(r"\d{6,}")
+_PURE_NUM_RE = re.compile(r"^[\d\s]+$")
+_PURE_ALPHA_RE = re.compile(r"^[A-Za-z\s]+$")
+_HAS_WORD_CHAR_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+_CMD_START_RE = re.compile(
+    r"^(?:[/\.!！#]|"
+    r"人生重开|重开|remake|天气|查天气|日报|周报|词云|"
+    r"语录|入典|查语录|看语录|删语录|"
+    r"启用|开启|禁用|lssv|help|帮助|"
+    r"夺舍|解除夺舍|护头|重载|重启|模块列表|"
+    r"今天吃什么|点歌|搜歌|抽签)",
+    re.IGNORECASE,
+)
+_BORING_RE = re.compile(
+    r"^(?:好的?|嗯+|哦+|啊+|行|可以|收到|哈哈|草|？+|\?+|1+|6+)$"
 )
 
 _mimic_lock = asyncio.Lock()
@@ -92,6 +109,63 @@ def _is_in_active_window(now_ts: Optional[int] = None) -> bool:
     dt = datetime.fromtimestamp(ts, TZ)
     minutes = dt.hour * 60 + dt.minute
     return ACTIVE_START_MIN <= minutes <= ACTIVE_END_MIN
+
+
+def _is_good_mimic_text(text: str) -> bool:
+    if not text:
+        return False
+    s = text.strip()
+    if len(s) < 3 or len(s) > 32:
+        return False
+    if "[CQ:" in s:
+        return False
+    if _URL_RE.search(s):
+        return False
+    if _LONG_DIGITS_RE.search(s):
+        return False
+    if _PURE_NUM_RE.match(s) or _PURE_ALPHA_RE.match(s):
+        return False
+    if not _HAS_WORD_CHAR_RE.search(s):
+        return False
+    if _CMD_START_RE.match(s):
+        return False
+    if _BORING_RE.match(s):
+        return False
+    return True
+
+
+def _is_valid_image_bytes(data: bytes, content_type: str = "") -> bool:
+    if not data or len(data) <= 100 or len(data) > ROAM_MEME_MAX_BYTES:
+        return False
+    ct = (content_type or "").lower()
+    if ct.startswith("image/"):
+        return True
+    if (
+        data.startswith(b"\x89PNG\r\n\x1a\n")
+        or data.startswith(b"\xff\xd8\xff")
+        or data.startswith((b"GIF87a", b"GIF89a"))
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        or data.startswith(b"BM")
+    ):
+        return True
+    return False
+
+
+async def _download_meme_b64(url: str) -> Optional[str]:
+    if not url or not isinstance(url, str):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+            resp = await client.get(url)
+            if resp.status_code != 200:
+                return None
+            if not _is_valid_image_bytes(
+                resp.content, resp.headers.get("content-type", "")
+            ):
+                return None
+            return base64.b64encode(resp.content).decode("ascii")
+    except Exception:
+        return None
 
 
 async def _fetch_avatar_b64(uid: int) -> Optional[str]:
@@ -277,6 +351,28 @@ def _select_from_candidates(
     return random.choice(pool)
 
 
+def _weighted_pick_from_chat_history(
+    users: List[Dict[str, Any]],
+    self_id: int,
+    shielded: set,
+    recent_mimicked: set,
+) -> Optional[int]:
+    eligible = [
+        u
+        for u in users
+        if int(u.get("user_id") or 0) not in shielded
+        and int(u.get("user_id") or 0) != self_id
+        and int(u.get("user_id") or 0) > 0
+    ]
+    if not eligible:
+        return None
+    fresh = [u for u in eligible if int(u["user_id"]) not in recent_mimicked]
+    pool = fresh if fresh else eligible
+    ids = [int(u["user_id"]) for u in pool]
+    weights = [max(1, int(u.get("msg_count") or 1)) ** 0.5 for u in pool]
+    return random.choices(ids, weights=weights, k=1)[0]
+
+
 async def _pick_active_target(
     bot, self_id: int, group_id: int, now_ts: Optional[int] = None
 ) -> Optional[int]:
@@ -285,6 +381,32 @@ async def _pick_active_target(
     recent_mimicked = store.get_recent_mimicked_users(
         group_id, now - RECENT_MIMIC_AVOID_SEC
     )
+
+    if chat_history is not None:
+        exclude_ids = tuple(set(shielded) | {int(self_id)})
+        try:
+            active_users = chat_history.get_active_users(
+                group_id,
+                hours=24,
+                min_messages=2,
+                limit=30,
+                exclude_user_ids=exclude_ids,
+            )
+            if not active_users:
+                active_users = chat_history.get_active_users(
+                    group_id,
+                    hours=72,
+                    min_messages=1,
+                    limit=30,
+                    exclude_user_ids=exclude_ids,
+                )
+            picked = _weighted_pick_from_chat_history(
+                active_users, self_id, shielded, recent_mimicked
+            )
+            if picked is not None:
+                return picked
+        except Exception as e:
+            sv.logger.warning(f"[mimic] chat_history.get_active_users failed: {e}")
 
     recent_rows = store.get_recent_active_users(
         group_id, now - RECENT_ACTIVE_WINDOW_SEC
@@ -328,6 +450,100 @@ async def _pick_active_target(
         return None
 
 
+async def _try_roam_once(
+    bot, self_id: int, st: Dict[str, Any], next_ts: int
+) -> None:
+    if chat_history is None:
+        store.record_roam_sent(next_ts, used_text=None, increment_count=False)
+        return
+
+    group_id = int(st["group_id"])
+    target_uid = int(st["target_user_id"])
+    try:
+        parsed_used = json.loads(st.get("used_roam_texts_json") or "[]")
+        used_texts = set(str(x) for x in parsed_used) if isinstance(parsed_used, list) else set()
+    except Exception:
+        used_texts = set()
+
+    # 30% 概率尝试发表情包，失败则无缝回退发文本
+    if random.random() < ROAM_MEME_PROB:
+        meme_urls: List[str] = []
+        try:
+            meme_urls = list(
+                chat_history.get_user_recent_memes(
+                    group_id, target_uid, hours=168, limit=15
+                )
+                or []
+            )
+        except Exception as e:
+            sv.logger.warning(f"[mimic] get_user_recent_memes failed: {e}")
+
+        if meme_urls:
+            random.shuffle(meme_urls)
+            for url in meme_urls:
+                b64 = await _download_meme_b64(url)
+                if not b64:
+                    continue
+                cur = store.get_active_state()
+                if not cur["is_active"] or int(cur["group_id"]) != group_id:
+                    return
+                try:
+                    await bot.send_group_msg(
+                        self_id=self_id,
+                        group_id=group_id,
+                        message=MessageSegment.image(f"base64://{b64}"),
+                    )
+                    store.record_roam_sent(next_ts, used_text=None, increment_count=True)
+                    sv.logger.info(
+                        f"[mimic] roam sent meme in group={group_id} target={target_uid}"
+                    )
+                    return
+                except Exception as e:
+                    sv.logger.warning(f"[mimic] send roam meme failed: {e}")
+                    break
+
+    # 发文本
+    recent_msgs: List[str] = []
+    try:
+        recent_msgs = list(
+            chat_history.get_user_recent_messages(
+                group_id, target_uid, hours=168, limit=50
+            )
+            or []
+        )
+    except Exception as e:
+        sv.logger.warning(f"[mimic] get_user_recent_messages failed: {e}")
+
+    seen = set()
+    candidates: List[str] = []
+    for raw in recent_msgs:
+        s = (raw or "").strip()
+        if not s or s in seen or s in used_texts:
+            continue
+        if _is_good_mimic_text(s):
+            seen.add(s)
+            candidates.append(s)
+
+    if candidates:
+        chosen = random.choice(candidates)
+        cur = store.get_active_state()
+        if not cur["is_active"] or int(cur["group_id"]) != group_id:
+            return
+        try:
+            await bot.send_group_msg(
+                self_id=self_id, group_id=group_id, message=chosen
+            )
+            store.record_roam_sent(next_ts, used_text=chosen, increment_count=True)
+            sv.logger.info(
+                f"[mimic] roam sent text in group={group_id} target={target_uid}"
+            )
+            return
+        except Exception as e:
+            sv.logger.warning(f"[mimic] send roam text failed: {e}")
+
+    store.record_roam_sent(next_ts, used_text=None, increment_count=False)
+
+
 @sv.scheduled_job("interval", seconds=30)
 async def _mimic_watchdog():
     try:
@@ -349,6 +565,18 @@ async def _mimic_watchdog():
             self_id,
             announce_text=f"呼，借了 {st['target_name']} 的头玩了一会儿，变回凯留啦~",
         )
+        st = store.get_active_state()
+
+    # 1.5 冷不丁自嗨招摇撞骗（文本/表情包）
+    if (
+        st["is_active"]
+        and now < st["expires_at"]
+        and st["roam_used"] < ROAM_MAX
+        and st["next_roam_at"] > 0
+        and now >= st["next_roam_at"]
+    ):
+        next_ts = now + random.randint(ROAM_INTERVAL_MIN, ROAM_INTERVAL_MAX)
+        await _try_roam_once(bot, self_id, st, next_ts)
         st = store.get_active_state()
 
     # 2. 新启用群 2 分钟首次夺舍
@@ -411,8 +639,26 @@ async def _on_group_msg(bot, ev):
         )
         if at_bot:
             if ev.user_id == st["target_user_id"]:
-                line = random.choice(BUSTED_LINES).format(name=st["target_name"])
-                await restore_mimic(bot, ev.self_id, announce_text=line)
+                cnt = store.increment_caught_count()
+                if cnt == 1:
+                    line = random.choice(CAUGHT_STAGE1_LINES).format(
+                        name=st["target_name"]
+                    )
+                    await bot.send(ev, line)
+                elif cnt == 2:
+                    line = random.choice(CAUGHT_STAGE2_LINES).format(
+                        name=st["target_name"]
+                    )
+                    await bot.send(ev, line)
+                else:
+                    await restore_mimic(
+                        bot,
+                        ev.self_id,
+                        announce_text=(
+                            f"呜呜呜别戳了别戳了！被 {st['target_name']} 本尊连抓三次彻底藏不住了，"
+                            "头还你就是了嘛~ 变回凯留！"
+                        ),
+                    )
             else:
                 if now - st["last_taunt_at"] >= TAUNT_COOLDOWN_SEC:
                     store.touch_taunt(now)
@@ -423,10 +669,8 @@ async def _on_group_msg(bot, ev):
             raw_msg = str(ev.message)
             text = ev.message.extract_plain_text().strip()
             if (
-                2 <= len(text) <= 35
-                and "[CQ:" not in raw_msg
-                and "http" not in text.lower()
-                and not text.startswith(CMD_PREFIXES)
+                "[CQ:" not in raw_msg
+                and _is_good_mimic_text(text)
                 and st["mimic_replies_used"] < MIMIC_REPLY_MAX
                 and now - st["last_mimic_reply_at"] >= MIMIC_REPLY_COOLDOWN_SEC
                 and random.random() < MIMIC_REPLY_PROB
@@ -443,6 +687,12 @@ async def _on_group_msg(bot, ev):
         return
     if now - stats["last_auto_at"] < AUTO_COOLDOWN_SEC:
         return
+    if chat_history is not None:
+        try:
+            if not chat_history.is_group_hot(ev.group_id, minutes=15, min_messages=2):
+                return
+        except Exception as e:
+            sv.logger.warning(f"[mimic] chat_history.is_group_hot failed: {e}")
     if random.random() < AUTO_TRIGGER_PROB:
         target_uid = await _pick_active_target(
             bot, ev.self_id, ev.group_id, now_ts=now
@@ -522,7 +772,7 @@ async def _cmd_status(bot, ev):
             f"状态：夺舍中（群 {st['group_id']} -> {st['target_name']}({st['target_user_id']})）"
         )
         lines.append(
-            f"剩余：{rem // 60}分{rem % 60}秒 | 复读：{st['mimic_replies_used']}/{MIMIC_REPLY_MAX}"
+            f"剩余：{rem // 60}分{rem % 60}秒 | 复读：{st['mimic_replies_used']}/{MIMIC_REPLY_MAX} | 自嗨：{st['roam_used']}/{ROAM_MAX} | 抓包：{st['caught_count']}/3"
         )
     else:
         lines.append("状态：空闲（凯留本尊）")

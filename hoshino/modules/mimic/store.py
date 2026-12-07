@@ -1,4 +1,6 @@
+import json
 import os
+import random
 import sqlite3
 import threading
 import time
@@ -46,7 +48,11 @@ def init_db(db_path: Optional[str] = None) -> None:
                         expires_at INTEGER NOT NULL DEFAULT 0,
                         mimic_replies_used INTEGER NOT NULL DEFAULT 0,
                         last_mimic_reply_at INTEGER NOT NULL DEFAULT 0,
-                        last_taunt_at INTEGER NOT NULL DEFAULT 0
+                        last_taunt_at INTEGER NOT NULL DEFAULT 0,
+                        caught_count INTEGER NOT NULL DEFAULT 0,
+                        next_roam_at INTEGER NOT NULL DEFAULT 0,
+                        roam_used INTEGER NOT NULL DEFAULT 0,
+                        used_roam_texts_json TEXT NOT NULL DEFAULT '[]'
                     );
 
                     INSERT OR IGNORE INTO active_state (id, is_active) VALUES (1, 0);
@@ -88,6 +94,21 @@ def init_db(db_path: Optional[str] = None) -> None:
                     );
                     """
                 )
+                existing_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(active_state)").fetchall()
+                }
+                migrations = [
+                    ("caught_count", "INTEGER NOT NULL DEFAULT 0"),
+                    ("next_roam_at", "INTEGER NOT NULL DEFAULT 0"),
+                    ("roam_used", "INTEGER NOT NULL DEFAULT 0"),
+                    ("used_roam_texts_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ]
+                for col_name, col_def in migrations:
+                    if col_name not in existing_cols:
+                        conn.execute(
+                            f"ALTER TABLE active_state ADD COLUMN {col_name} {col_def}"
+                        )
         finally:
             conn.close()
 
@@ -110,6 +131,10 @@ def get_active_state(db_path: Optional[str] = None) -> Dict[str, Any]:
                     "mimic_replies_used": 0,
                     "last_mimic_reply_at": 0,
                     "last_taunt_at": 0,
+                    "caught_count": 0,
+                    "next_roam_at": 0,
+                    "roam_used": 0,
+                    "used_roam_texts_json": "[]",
                 }
             return dict(row)
         finally:
@@ -123,8 +148,14 @@ def set_active_state(
     original_card: str,
     started_at: int,
     expires_at: int,
+    next_roam_at: Optional[int] = None,
     db_path: Optional[str] = None,
 ) -> None:
+    roam_ts = (
+        int(next_roam_at)
+        if next_roam_at is not None
+        else int(started_at) + random.randint(300, 600)
+    )
     with _lock:
         conn = _connect(db_path)
         try:
@@ -134,8 +165,9 @@ def set_active_state(
                     INSERT INTO active_state (
                         id, is_active, group_id, target_user_id, target_name,
                         original_card, started_at, expires_at,
-                        mimic_replies_used, last_mimic_reply_at, last_taunt_at
-                    ) VALUES (1, 1, ?, ?, ?, ?, ?, ?, 0, 0, 0)
+                        mimic_replies_used, last_mimic_reply_at, last_taunt_at,
+                        caught_count, next_roam_at, roam_used, used_roam_texts_json
+                    ) VALUES (1, 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, 0, '[]')
                     ON CONFLICT(id) DO UPDATE SET
                         is_active = 1,
                         group_id = excluded.group_id,
@@ -146,7 +178,11 @@ def set_active_state(
                         expires_at = excluded.expires_at,
                         mimic_replies_used = 0,
                         last_mimic_reply_at = 0,
-                        last_taunt_at = 0
+                        last_taunt_at = 0,
+                        caught_count = 0,
+                        next_roam_at = excluded.next_roam_at,
+                        roam_used = 0,
+                        used_roam_texts_json = '[]'
                     """,
                     (
                         int(group_id),
@@ -155,6 +191,7 @@ def set_active_state(
                         str(original_card),
                         int(started_at),
                         int(expires_at),
+                        roam_ts,
                     ),
                 )
         finally:
@@ -178,7 +215,11 @@ def clear_active_state(db_path: Optional[str] = None) -> None:
                         expires_at = 0,
                         mimic_replies_used = 0,
                         last_mimic_reply_at = 0,
-                        last_taunt_at = 0
+                        last_taunt_at = 0,
+                        caught_count = 0,
+                        next_roam_at = 0,
+                        roam_used = 0,
+                        used_roam_texts_json = '[]'
                     WHERE id = 1
                     """
                 )
@@ -212,6 +253,68 @@ def touch_taunt(now_ts: int, db_path: Optional[str] = None) -> None:
                 conn.execute(
                     "UPDATE active_state SET last_taunt_at = ? WHERE id = 1",
                     (int(now_ts),),
+                )
+        finally:
+            conn.close()
+
+
+def increment_caught_count(db_path: Optional[str] = None) -> int:
+    with _lock:
+        conn = _connect(db_path)
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE active_state SET caught_count = caught_count + 1 WHERE id = 1"
+                )
+                row = conn.execute(
+                    "SELECT caught_count FROM active_state WHERE id = 1"
+                ).fetchone()
+                return int(row["caught_count"]) if row is not None else 0
+        finally:
+            conn.close()
+
+
+def record_roam_sent(
+    next_roam_at: int,
+    used_text: Optional[str] = None,
+    db_path: Optional[str] = None,
+    increment_count: bool = True,
+) -> None:
+    with _lock:
+        conn = _connect(db_path)
+        try:
+            with conn:
+                row = conn.execute(
+                    "SELECT used_roam_texts_json FROM active_state WHERE id = 1"
+                ).fetchone()
+                used_list: List[str] = []
+                if row is not None:
+                    try:
+                        parsed = json.loads(row["used_roam_texts_json"] or "[]")
+                        if isinstance(parsed, list):
+                            used_list = [str(x) for x in parsed]
+                    except Exception:
+                        used_list = []
+
+                if used_text is not None:
+                    cleaned = str(used_text).strip()
+                    if cleaned and cleaned not in used_list:
+                        used_list.append(cleaned)
+
+                inc = 1 if increment_count else 0
+                conn.execute(
+                    """
+                    UPDATE active_state
+                    SET roam_used = roam_used + ?,
+                        next_roam_at = ?,
+                        used_roam_texts_json = ?
+                    WHERE id = 1
+                    """,
+                    (
+                        inc,
+                        int(next_roam_at),
+                        json.dumps(used_list, ensure_ascii=False),
+                    ),
                 )
         finally:
             conn.close()

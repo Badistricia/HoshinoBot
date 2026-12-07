@@ -9,6 +9,7 @@ from typing import Dict, Optional
 from nonebot import MessageSegment
 
 from hoshino import Service, get_bot
+from hoshino.util import chat_history
 
 from . import config, store
 from .llm_client import MissingApiKeyError, summarize_messages
@@ -25,9 +26,10 @@ sv_help = """
 """.strip()
 
 sv = Service("dailysum", enable_on_default=False, bundle="通用", help_=sv_help)
+_collector_sv = Service("_chat_collector", enable_on_default=True, visible=False)
 
 # Initialize SQLite WAL database on load
-store.init_db()
+chat_history.init_db()
 
 # Per-group command cooldowns
 _cooldowns: Dict[tuple[int, str], float] = {}
@@ -52,24 +54,41 @@ async def _get_group_name(bot, group_id: int) -> str:
         return f"群 {group_id}"
 
 
-@sv.on_message("group")
+@_collector_sv.on_message("group")
 async def record_group_message(bot, ev):
+    if ev.user_id == ev.self_id:
+        return
     sender = ev.sender or {}
     nickname = sender.get("card") or sender.get("nickname") or str(ev.user_id)
+
+    try:
+        chat_history.touch_user_activity(ev.group_id, ev.user_id, nickname)
+    except Exception as exc:
+        _collector_sv.logger.debug("Touch user activity failed: %s", exc)
+
     plain_text = "".join(
         seg.data.get("text", "") for seg in ev.message if seg.type == "text"
     ).strip()
-    if not plain_text:
-        return
-    try:
-        store.record_message(
-            group_id=ev.group_id,
-            user_id=ev.user_id,
-            nickname=nickname,
-            raw_content=plain_text,
-        )
-    except Exception as exc:
-        sv.logger.debug("Record group message failed: %s", exc)
+    if plain_text:
+        try:
+            chat_history.record_message(
+                group_id=ev.group_id,
+                user_id=ev.user_id,
+                nickname=nickname,
+                raw_content=plain_text,
+            )
+        except Exception as exc:
+            _collector_sv.logger.debug("Record group message failed: %s", exc)
+
+    for seg in ev.message:
+        if seg.type in ("image", "mface"):
+            url = (seg.data.get("url") or "").strip()
+            if url.lower().startswith(("http://", "https://")):
+                try:
+                    chat_history.record_meme(ev.group_id, ev.user_id, url)
+                except Exception as exc:
+                    _collector_sv.logger.debug("Record meme failed: %s", exc)
+                break
 
 
 async def _run_report(bot, group_id: int, report_type: str, start_ts: int, end_ts: int, period_label: str, ev=None):
