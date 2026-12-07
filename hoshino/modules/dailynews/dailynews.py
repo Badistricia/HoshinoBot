@@ -16,8 +16,8 @@ sv = Service(
     "dailynews",
     enable_on_default=False,
     bundle="订阅",
-    help_="""每日早报（启用后每天 08:00 自动推送）
-[早报 / 每日新闻 / 今日新闻 / 60s / 60秒 / 今日早报] 获取今日早报
+    help_="""每日早报（启用后每天 08:00 自动推送，含摸鱼人日历）
+[早报 / 每日新闻 / 今日新闻 / 60s / 60秒 / 今日早报 / 摸鱼 / 摸鱼日历] 获取今日早报
 [刷新早报] 强制重新拉取并渲染今日早报""".strip(),
 )
 
@@ -77,7 +77,7 @@ async def autonews():
         sv.logger.error("dailynews scheduled job error: %s", exc)
 
 
-@sv.on_fullmatch(("早报", "每日新闻", "今日新闻", "60s", "60秒", "今日早报"))
+@sv.on_fullmatch(("早报", "每日新闻", "今日新闻", "60s", "60秒", "今日早报", "摸鱼", "摸鱼日历"))
 async def handnews(bot: HoshinoBot, ev: CQEvent):
     try:
         msg, _ = await _get_dailynews_payload(force_refresh=False)

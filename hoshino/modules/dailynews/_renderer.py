@@ -26,6 +26,7 @@ def render_dailynews_html(data: Dict[str, Any]) -> str:
     """Render the dailynews Jinja2 template into standalone HTML."""
     template = _jinja_env.get_template("dailynews_card.html")
     news_list = list(data.get("news") or [])
+    moyu = data.get("moyu")
     return template.render(
         date=data.get("date", ""),
         day_of_week=data.get("day_of_week", ""),
@@ -33,6 +34,7 @@ def render_dailynews_html(data: Dict[str, Any]) -> str:
         news=news_list,
         tip=data.get("tip", ""),
         news_count=len(news_list),
+        moyu=moyu if isinstance(moyu, dict) and moyu else None,
     )
 
 

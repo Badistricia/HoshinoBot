@@ -108,6 +108,20 @@
     font-weight: 500;
   }
 
+  .solar-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #E8EFE9;
+    border: 1px solid #C8DACB;
+    color: #355E47;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 1.5;
+  }
+
   .date-right {
     font-size: 12px;
     color: #8A8275;
@@ -166,6 +180,114 @@
     color: #262A27;
     word-break: break-word;
     letter-spacing: 0.01em;
+  }
+
+  /* Moyu Calendar Strip */
+  .moyu-card {
+    margin-top: 14px;
+    background: #F6EFE1;
+    border: 1px solid #E3D6C0;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+
+  .moyu-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+
+  .moyu-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #355E47;
+  }
+
+  .moyu-sub {
+    font-size: 11px;
+    color: #8A7F70;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .moyu-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .moyu-tile {
+    background: #FCF9F2;
+    border: 1px solid #E7DCC8;
+    border-radius: 8px;
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 58px;
+  }
+
+  .moyu-tile-label {
+    font-size: 11px;
+    color: #7D7466;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .moyu-tile-value {
+    margin-top: 4px;
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .moyu-num {
+    font-size: 18px;
+    font-weight: 700;
+    color: #262A27;
+    line-height: 1.1;
+  }
+
+  .moyu-num.accent {
+    color: #C25938;
+  }
+
+  .moyu-num.jade {
+    color: #355E47;
+  }
+
+  .moyu-unit {
+    font-size: 11px;
+    color: #8C8273;
+    font-weight: 500;
+  }
+
+  .moyu-progress-track {
+    margin-top: 5px;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: #EAE0CE;
+    overflow: hidden;
+  }
+
+  .moyu-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #4B7A5F 0%, #C25938 100%);
+  }
+
+  .moyu-quote {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed #DFD2BC;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #5C5549;
   }
 
   /* Daily Tip Quote Box */
@@ -231,6 +353,9 @@
           <span class="date-sep">/</span>
           <span class="date-lunar">{{ lunar_date }}</span>
           {% endif %}
+          {% if moyu and moyu.solar_term %}
+          <span class="solar-badge">{{ moyu.solar_term }}</span>
+          {% endif %}
         </div>
         <div class="date-right">每天一分钟，读懂世界</div>
       </div>
@@ -246,6 +371,83 @@
         {% endfor %}
       </ol>
     </section>
+
+    {% if moyu %}
+    <section class="moyu-card">
+      <div class="moyu-header">
+        <span class="moyu-title">摸鱼人倒计时 · MOYU CALENDAR</span>
+        {% if moyu.month_pct is not none %}
+        <span class="moyu-sub">本月已过 {{ moyu.month_pct }}%</span>
+        {% endif %}
+      </div>
+      <div class="moyu-grid">
+        <div class="moyu-tile">
+          <span class="moyu-tile-label">距周末</span>
+          <div class="moyu-tile-value">
+            {% if moyu.is_weekend or moyu.to_weekend == 0 %}
+            <span class="moyu-num jade" style="font-size:15px;">周末愉快</span>
+            {% elif moyu.to_weekend is not none %}
+            <span class="moyu-num accent">{{ moyu.to_weekend }}</span>
+            <span class="moyu-unit">天</span>
+            {% else %}
+            <span class="moyu-num">--</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="moyu-tile">
+          {% if moyu.next_holiday_name and moyu.next_holiday_days is not none %}
+          <span class="moyu-tile-label">距{{ moyu.next_holiday_name }}</span>
+          <div class="moyu-tile-value">
+            <span class="moyu-num accent">{{ moyu.next_holiday_days }}</span>
+            <span class="moyu-unit">天</span>
+          </div>
+          {% else %}
+          <span class="moyu-tile-label">距周五</span>
+          <div class="moyu-tile-value">
+            {% if moyu.to_friday == 0 %}
+            <span class="moyu-num jade" style="font-size:15px;">就是今天</span>
+            {% elif moyu.to_friday is not none %}
+            <span class="moyu-num">{{ moyu.to_friday }}</span>
+            <span class="moyu-unit">天</span>
+            {% else %}
+            <span class="moyu-num">--</span>
+            {% endif %}
+          </div>
+          {% endif %}
+        </div>
+        <div class="moyu-tile">
+          <span class="moyu-tile-label">距年底</span>
+          <div class="moyu-tile-value">
+            {% if moyu.to_year_end is not none %}
+            <span class="moyu-num">{{ moyu.to_year_end }}</span>
+            <span class="moyu-unit">天</span>
+            {% else %}
+            <span class="moyu-num">--</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="moyu-tile">
+          <span class="moyu-tile-label">本年进度</span>
+          <div class="moyu-tile-value">
+            {% if moyu.year_pct is not none %}
+            <span class="moyu-num jade">{{ moyu.year_pct }}</span>
+            <span class="moyu-unit">%</span>
+            {% else %}
+            <span class="moyu-num">--</span>
+            {% endif %}
+          </div>
+          {% if moyu.year_pct is not none %}
+          <div class="moyu-progress-track">
+            <div class="moyu-progress-fill" style="width: {{ moyu.year_pct }}%;"></div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      {% if moyu.moyu_quote %}
+      <p class="moyu-quote">{{ moyu.moyu_quote }}</p>
+      {% endif %}
+    </section>
+    {% endif %}
 
     {% if tip %}
     <aside class="tip-box">
