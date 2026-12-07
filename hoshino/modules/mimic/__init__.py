@@ -34,8 +34,8 @@ sv = Service("mimic", enable_on_default=False, help_=sv_help)
 TZ = ZoneInfo("Asia/Shanghai")
 ACTIVE_START_MIN = 11 * 60 + 30
 ACTIVE_END_MIN = 23 * 60 + 30
-DAILY_AUTO_LIMIT = 2
-AUTO_COOLDOWN_SEC = 4 * 3600
+DAILY_AUTO_LIMIT = 1
+AUTO_COOLDOWN_SEC = 6 * 3600
 AUTO_DURATION_MIN = 25 * 60
 AUTO_DURATION_MAX = 45 * 60
 MANUAL_DURATION_DEFAULT = 30 * 60
@@ -43,7 +43,7 @@ INITIAL_DELAY_SEC = 120
 
 RECENT_ACTIVE_WINDOW_SEC = 86400
 RECENT_MIMIC_AVOID_SEC = 3 * 86400
-AUTO_TRIGGER_PROB = 0.025
+AUTO_TRIGGER_PROB = 0.015
 
 TAUNT_COOLDOWN_SEC = 60
 MIMIC_REPLY_MAX = 5
@@ -60,13 +60,13 @@ DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 ORIGINAL_AVATAR_PATH = os.path.join(DATA_DIR, "original_avatar.jpg")
 
 CAUGHT_STAGE1_LINES = [
-    "哈——！看什么看！我才是本尊，你这个冒牌货少来碰瓷！💢",
-    "嘶哈——！瞪什么瞪！我才是真正的 {name}，再乱艾特小心我哈你！",
+    "哈——（轻炸毛）别盯着我看啦，我才是本尊喵！",
+    "嘶……看什么看嘛，我才是正版 {name}，你认错人了！",
 ]
 
 CAUGHT_STAGE2_LINES = [
-    "🐾 亮出虎爪！警告你最后一次，再戳我真要挠人了啊！本尊的事你少管！",
-    "（举起小虎爪啪啪拍桌）🐾 哈啊——！都说了我才是本尊，再艾特一下试试？！",
+    "🐾（举起小虎爪）再戳一下我可真要挠人了哦！本尊的事别管！",
+    "🐾 小虎爪警告！都说了我才是本尊，再艾特一下真生气啦！",
 ]
 
 TAUNT_LINES = [
