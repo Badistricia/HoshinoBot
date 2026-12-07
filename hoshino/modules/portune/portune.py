@@ -1,185 +1,114 @@
 # -*- coding: utf-8 -*-
+"""Daily omikuji / fortune plugin with 2x Retina Japanese card rendering."""
+from __future__ import annotations
 
-import re
-import random
-import os
-import hoshino
+from datetime import datetime
+from typing import Dict, Optional, Tuple
+
+from hoshino import Service, priv
+from hoshino.typing import CQEvent, HoshinoBot, MessageSegment
 from hoshino.util import DailyNumberLimiter
-from hoshino import R, Service, priv
-from hoshino.util import pic2b64
-from hoshino.typing import *
-from .luck_desc import luck_desc
-from .luck_type import luck_type
-from PIL import Image, ImageSequence, ImageDraw, ImageFont
 
+from ._card_renderer import (
+    build_daily_fortune,
+    format_fortune_text,
+    render_fortune_card,
+)
 
-sv_help = '''
-[@bot 抽签|人品|运势|抽镜华签]
-'''.strip()
+sv_help = """
+[抽签 | 运势 | 今日运势 | 人品 | 每日运势] 抽取今日御神签
+[抽凯露签 | 抽镜华签 | 抽小仓唯签 | 抽露娜签] 抽取指定角色御神签
+每人每天限抽一次，次日零点重置。
+""".strip()
 
 sv = Service(
-    name = '运势',  #功能名
-    use_priv = priv.NORMAL, #使用权限   
-    manage_priv = priv.ADMIN, #管理权限
-    visible = True, #是否可见
-    enable_on_default = True, #是否默认启用
-    bundle = '娱乐', #属于哪一类
-    help_ = sv_help #帮助文本
-    )
-
-@sv.on_fullmatch(["帮助运势"])
-async def bangzhu(bot, ev):
-    await bot.send(ev, sv_help, at_sender=True)
-    
-#帮助文本
-sv = Service('抽签', visible= True, enable_on_default= True, bundle='抽签', help_='''
-[抽签|人品|运势|抽凯露签]
-随机角色/指定凯露预测今日运势
-准确率高达114.514%！
-'''.strip())
+    name="抽签",
+    use_priv=priv.NORMAL,
+    manage_priv=priv.ADMIN,
+    visible=True,
+    enable_on_default=True,
+    bundle="抽签",
+    help_=sv_help,
+)
 
 lmt = DailyNumberLimiter(1)
-#设置每日抽签的次数，默认为1
-Data_Path = hoshino.config.RES_DIR
-#也可以直接填写为res文件夹所在位置，例：absPath = "C:/res/"
-Img_Path = 'portunedata/imgbase'
+_drawn_record: Dict[Tuple[str, int, int], str] = {}
+_drawn_record_date: str = ""
 
 
-@sv.on_prefix(('抽签', '人品', '运势'), only_to_me=True)
-async def portune(bot, ev):
-    uid = ev.user_id
-    if not lmt.check(uid):
-        await bot.finish(ev, f'你今天已经抽过签了，欢迎明天再来~', at_sender=True)
-    lmt.increase(uid)
-
-    model = 'DEFAULT'
-
-    pic = drawing_pic(model)
-    await bot.send(ev, pic, at_sender=True)
+def _extract_nickname(ev: CQEvent) -> str:
+    sender = getattr(ev, "sender", None) or {}
+    if isinstance(sender, dict):
+        name = (sender.get("card") or sender.get("nickname") or "").strip()
+        if name:
+            return name
+    return str(ev.user_id)
 
 
-@sv.on_fullmatch(('抽镜华签', '抽小仓唯签', '抽露娜签'))
-async def portune_kyaru(bot, ev):
-    uid = ev.user_id
-    if not lmt.check(uid):
-        await bot.finish(ev, f'你今天已经抽过签了，欢迎明天再来~', at_sender=True)
-    lmt.increase(uid)
-
-    model = 'xcw'
-
-    pic = drawing_pic(model)
-    await bot.send(ev, pic, at_sender=True)
+def _prune_record_if_new_day(today_iso: str) -> None:
+    global _drawn_record_date
+    if _drawn_record_date != today_iso:
+        _drawn_record.clear()
+        _drawn_record_date = today_iso
 
 
+async def _handle_draw(bot: HoshinoBot, ev: CQEvent, chara_hint: Optional[str] = None) -> None:
+    gid = int(getattr(ev, "group_id", 0) or 0)
+    uid = int(ev.user_id)
+    lmt_key = f"{gid}-{uid}"
+    now = datetime.now()
+    today_iso = now.strftime("%Y-%m-%d")
+    _prune_record_if_new_day(today_iso)
+
+    if not lmt.check(lmt_key):
+        prev_luck = _drawn_record.get((today_iso, gid, uid))
+        if prev_luck:
+            await bot.finish(
+                ev,
+                f"你今天已经抽过签了，今日运势为【{prev_luck}】，欢迎明天再来~",
+                at_sender=True,
+            )
+        await bot.finish(ev, "你今天已经抽过签了，欢迎明天再来~", at_sender=True)
+
+    nickname = _extract_nickname(ev)
+    fortune = build_daily_fortune(
+        uid=uid,
+        nickname=nickname,
+        date_obj=now,
+        chara_hint=chara_hint,
+    )
+
+    lmt.increase(lmt_key)
+    _drawn_record[(today_iso, gid, uid)] = fortune["luck_name"]
+
+    try:
+        b64 = await render_fortune_card(fortune)
+        await bot.send(ev, MessageSegment.image(f"base64://{b64}"), at_sender=True)
+    except Exception as exc:
+        sv.logger.warning("portune card render failed, falling back to text: %s", exc)
+        await bot.send(ev, format_fortune_text(fortune), at_sender=True)
 
 
-def drawing_pic(model) -> Image:
-    fontPath = {
-        'title': R.img('portunedata/font/Mamelon.otf').path,
-        'text': R.img('portunedata/font/sakura.ttf').path
-    }
-
-    if model == 'xcw':
-        base_img = get_base_by_name("frame_28.jpg")
-    else:
-        base_img = random_Basemap()
-
-    filename = os.path.basename(base_img.path)
-    charaid = filename.lstrip('frame_')
-    charaid = charaid.rstrip('.jpg')
-
-    img = base_img.open()
-    # Draw title
-    draw = ImageDraw.Draw(img)
-    text, title = get_info(charaid)
-
-    text = text['content']
-    font_size = 45
-    color = '#F5F5F5'
-    image_font_center = (140, 99)
-    ttfront = ImageFont.truetype(fontPath['title'], font_size)
-    font_length = ttfront.getsize(title)
-    draw.text((image_font_center[0]-font_length[0]/2, image_font_center[1]-font_length[1]/2),
-                title, fill=color,font=ttfront)
-    # Text rendering
-    font_size = 25
-    color = '#323232'
-    image_font_center = [140, 297]
-    ttfront = ImageFont.truetype(fontPath['text'], font_size)
-    result = decrement(text)
-    if not result[0]:
-        return Exception('Unknown error in daily luck') 
-    textVertical = []
-    for i in range(0, result[0]):
-        font_height = len(result[i + 1]) * (font_size + 4)
-        textVertical = vertical(result[i + 1])
-        x = int(image_font_center[0] + (result[0] - 2) * font_size / 2 + 
-                (result[0] - 1) * 4 - i * (font_size + 4))
-        y = int(image_font_center[1] - font_height / 2)
-        draw.text((x, y), textVertical, fill = color, font = ttfront)
-
-    img = pic2b64(img)
-    img = MessageSegment.image(img)
-    return img
+@sv.on_fullmatch(("帮助运势",))
+async def portune_help(bot: HoshinoBot, ev: CQEvent):
+    await bot.send(ev, sv_help, at_sender=True)
 
 
+@sv.on_fullmatch(("抽签", "运势", "今日运势", "人品", "每日运势"))
+async def portune_default(bot: HoshinoBot, ev: CQEvent):
+    await _handle_draw(bot, ev, chara_hint=None)
 
-def get_base_by_name(filename) -> R.ResImg:
-    return R.img(os.path.join(Img_Path, filename))
 
-def random_Basemap() -> R.ResImg:
-    base_dir = R.img(Img_Path).path
-    random_img = random.choice(os.listdir(base_dir))
-    return R.img(os.path.join(Img_Path, random_img))
+@sv.on_fullmatch(("抽镜华签", "抽小仓唯签"))
+async def portune_kyoka(bot: HoshinoBot, ev: CQEvent):
+    await _handle_draw(bot, ev, chara_hint="镜华")
 
-def get_info(charaid):
-    for i in luck_desc:
-        if charaid in i['charaid']:
-            typewords = i['type']
-            desc = random.choice(typewords)
-            return desc, get_luck_type(desc)
-    raise Exception('luck description not found')
 
-def get_luck_type(desc):
-    target_luck_type = desc['good-luck']
-    for i in luck_type:
-        if i['good-luck'] == target_luck_type:
-            return i['name']
-    raise Exception('luck type not found')
+@sv.on_fullmatch(("抽露娜签",))
+async def portune_luna(bot: HoshinoBot, ev: CQEvent):
+    await _handle_draw(bot, ev, chara_hint="露娜")
 
-def decrement(text):
-    length = len(text)
-    result = []
-    cardinality = 9
-    if length > 4 * cardinality:
-        return [False]
-    numberOfSlices = 1
-    while length > cardinality:
-        numberOfSlices += 1
-        length -= cardinality
-    result.append(numberOfSlices)
-    # Optimize for two columns
-    space = ' '
-    length = len(text)
-    if numberOfSlices == 2:
-        if length % 2 == 0:
-            # even
-            fillIn = space * int(9 - length / 2)
-            return [numberOfSlices, text[:int(length / 2)] + fillIn, fillIn + text[int(length / 2):]]
-        else:
-            # odd number
-            fillIn = space * int(9 - (length + 1) / 2)
-            return [numberOfSlices, text[:int((length + 1) / 2)] + fillIn,
-                                    fillIn + space + text[int((length + 1) / 2):]]
-    for i in range(0, numberOfSlices):
-        if i == numberOfSlices - 1 or numberOfSlices == 1:
-            result.append(text[i * cardinality:])
-        else:
-            result.append(text[i * cardinality:(i + 1) * cardinality])
-    return result
 
-def vertical(str):
-    list = []
-    for s in str:
-        list.append(s)
-    return '\n'.join(list)
+@sv.on_fullmatch(("抽凯露签",))
+async def portune_kyaru(bot: HoshinoBot, ev: CQEvent):
+    await _handle_draw(bot, ev, chara_hint="凯露")

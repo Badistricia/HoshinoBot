@@ -112,6 +112,7 @@ async def render_quote_card(
     created_at: int,
     images: Optional[List[str]] = None,
     data_dir: Optional[Path] = None,
+    saver_name: Optional[str] = None,
 ) -> Path:
     """Render a 760px-wide 2x Retina JPEG (quality 90) quote card and return its Path."""
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -119,6 +120,7 @@ async def render_quote_card(
     image_data_uris = _load_local_images_data_uris(images, data_dir=data_dir)
 
     clean_name = (author_name or str(author_id)).strip()
+    clean_saver_name = (saver_name or "").strip()
     author_initial = clean_name[0].upper() if clean_name else "?"
     date_str = datetime.fromtimestamp(int(created_at), tz=CN_TZ).strftime("%Y-%m-%d")
 
@@ -145,6 +147,7 @@ async def render_quote_card(
     html_content = template.render(
         quote_id=int(quote_id),
         author_name=clean_name,
+        saver_name=clean_saver_name,
         author_initial=author_initial,
         content=display_content,
         date_str=date_str,

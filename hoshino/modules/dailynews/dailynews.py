@@ -1,35 +1,97 @@
-from hoshino import Service, util
-from hoshino.typing import MessageSegment, CQHttpError, CQEvent, HoshinoBot
-from hoshino import aiorequests
-sv = Service('dailynews', enable_on_default=False, help_='''每日早报
-启用后会在每天早上发送一份早报
-[@bot 今日早报] （测试用）手动发送一份早报''')
+# -*- coding: utf-8 -*-
+"""Daily 60s morning news plugin for HoshinoBot."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from typing import Any, Dict, Optional, Tuple
+
+from hoshino import Service
+from hoshino.typing import CQEvent, CQHttpError, HoshinoBot, MessageSegment
+
+from ._fetcher import fetch_60s_news, format_news_text
+from ._renderer import render_dailynews_card
+
+sv = Service(
+    "dailynews",
+    enable_on_default=False,
+    bundle="订阅",
+    help_="""每日早报（启用后每天 08:00 自动推送）
+[早报 / 每日新闻 / 今日新闻 / 60s / 60秒 / 今日早报] 获取今日早报
+[刷新早报] 强制重新拉取并渲染今日早报""".strip(),
+)
+
+_cache: Dict[str, Any] = {
+    "date": "",
+    "data": None,
+    "b64": "",
+}
+_cache_lock: Optional[asyncio.Lock] = None
+_cache_lock_loop: Optional[asyncio.AbstractEventLoop] = None
 
 
-@sv.scheduled_job('cron', hour='8', minute='40', jitter=50)
+def _get_cache_lock() -> asyncio.Lock:
+    global _cache_lock, _cache_lock_loop
+    loop = asyncio.get_running_loop()
+    if _cache_lock is None or _cache_lock_loop is not loop:
+        _cache_lock = asyncio.Lock()
+        _cache_lock_loop = loop
+    return _cache_lock
+
+
+def _today_key() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+async def _get_dailynews_payload(force_refresh: bool = False) -> Tuple[Any, bool]:
+    """Return (MessageSegment | str, from_cache)."""
+    today = _today_key()
+    if not force_refresh and _cache["date"] == today and _cache["b64"]:
+        return MessageSegment.image(f"base64://{_cache['b64']}"), True
+
+    async with _get_cache_lock():
+        today = _today_key()
+        if not force_refresh and _cache["date"] == today and _cache["b64"]:
+            return MessageSegment.image(f"base64://{_cache['b64']}"), True
+
+        data = await fetch_60s_news()
+        try:
+            b64 = await render_dailynews_card(data)
+            _cache["date"] = today
+            _cache["data"] = data
+            _cache["b64"] = b64
+            return MessageSegment.image(f"base64://{b64}"), False
+        except Exception as exc:
+            sv.logger.warning("dailynews card render failed, falling back to text: %s", exc)
+            return format_news_text(data), False
+
+
+@sv.scheduled_job("cron", hour="08", minute="00")
 async def autonews():
     try:
-        info = await aiorequests.get('http://dwz.2xb.cn/zaob')
-        try:
-            info = await info.json()
-        except:
-            print(await info.text)
-            raise
-        if info['msg'] == 'Success':
-            await sv.broadcast(
-                MessageSegment.image(info['imageUrl']), 'dailynews')
-        else:
-            sv.logger.error(f'daily news error {info["msg"]}')
-    except CQHttpError as e:
-        sv.logger.error(f'daily news error {e}')
-        raise
+        msg, _ = await _get_dailynews_payload(force_refresh=True)
+        await sv.broadcast(msg, "dailynews")
+    except CQHttpError as exc:
+        sv.logger.error("dailynews broadcast CQHttpError: %s", exc)
+    except Exception as exc:
+        sv.logger.error("dailynews scheduled job error: %s", exc)
 
 
-@sv.on_fullmatch('今日早报', only_to_me=True)
+@sv.on_fullmatch(("早报", "每日新闻", "今日新闻", "60s", "60秒", "今日早报"))
 async def handnews(bot: HoshinoBot, ev: CQEvent):
-    info = await aiorequests.get('http://dwz.2xb.cn/zaob')
-    info = await info.json()
-    if info['msg'] == 'Success':
-        await bot.send(ev, MessageSegment.image(info['imageUrl']))
-    else:
-        sv.logger.error(f'daily news error {info["msg"]}')
+    try:
+        msg, _ = await _get_dailynews_payload(force_refresh=False)
+        await bot.send(ev, msg)
+    except Exception as exc:
+        sv.logger.error("dailynews command error: %s", exc)
+        await bot.send(ev, f"获取今日早报失败：{exc}")
+
+
+@sv.on_fullmatch(("刷新早报", "强制刷新早报"))
+async def refresh_news(bot: HoshinoBot, ev: CQEvent):
+    try:
+        msg, _ = await _get_dailynews_payload(force_refresh=True)
+        await bot.send(ev, msg)
+    except Exception as exc:
+        sv.logger.error("dailynews refresh error: %s", exc)
+        await bot.send(ev, f"刷新今日早报失败：{exc}")

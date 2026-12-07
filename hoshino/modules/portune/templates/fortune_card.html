@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  :root {
+    --accent: {{ theme.accent }};
+    --accent-dark: {{ theme.accent_dark }};
+    --accent-soft: {{ theme.accent_soft }};
+    --accent-border: {{ theme.accent_border }};
+    --gold: {{ theme.gold }};
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    width: 480px;
+    background: #F4EDE0;
+    font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #2B2520;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #card {
+    width: 480px;
+    padding: 18px;
+    background:
+      radial-gradient(circle at 12% 10%, rgba(212, 184, 134, 0.18) 0%, rgba(212, 184, 134, 0) 45%),
+      radial-gradient(circle at 88% 92%, rgba(194, 53, 43, 0.08) 0%, rgba(194, 53, 43, 0) 50%),
+      linear-gradient(180deg, #FCF8EF 0%, #F7F0E2 100%);
+    position: relative;
+  }
+
+  /* Traditional Double-Line Japanese Omikuji Frame */
+  .frame-outer {
+    border: 1.5px solid #CBB99B;
+    padding: 5px;
+    background: rgba(255, 253, 248, 0.65);
+  }
+
+  .frame-inner {
+    border: 1px solid var(--accent-border);
+    padding: 20px 22px 18px;
+    position: relative;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0) 65%);
+  }
+
+  /* Corner decorative marks */
+  .corner {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-color: var(--accent);
+    border-style: solid;
+    opacity: 0.75;
+  }
+  .corner-tl { top: 6px; left: 6px; border-width: 2px 0 0 2px; }
+  .corner-tr { top: 6px; right: 6px; border-width: 2px 2px 0 0; }
+  .corner-bl { bottom: 6px; left: 6px; border-width: 0 0 2px 2px; }
+  .corner-br { bottom: 6px; right: 6px; border-width: 0 2px 2px 0; }
+
+  /* Shrine Top Eyebrow */
+  .shrine-top {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .shrine-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #D6C6AC, transparent);
+  }
+
+  .shrine-title {
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    color: var(--accent);
+    padding-left: 0.28em;
+  }
+
+  /* User Profile Strip */
+  .user-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid #E8DEC9;
+    border-radius: 10px;
+  }
+
+  .avatar-wrap {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    padding: 2px;
+    background: linear-gradient(135deg, var(--accent), var(--gold));
+    flex-shrink: 0;
+  }
+
+  .avatar-img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background: #F5EFE2;
+  }
+
+  .avatar-fallback {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", serif;
+    font-size: 19px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .user-meta {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .user-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #26201B;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .user-date {
+    margin-top: 3px;
+    font-size: 12px;
+    color: #7E7366;
+    letter-spacing: 0.03em;
+  }
+
+  /* Centerpiece Vermilion Stamp Hero */
+  .fortune-hero {
+    margin: 20px 0 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+  }
+
+  .seal-container {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    border: 2.5px solid var(--accent);
+    border-radius: 12px;
+    background: var(--accent-soft);
+    box-shadow: 0 6px 18px rgba(43, 37, 32, 0.07);
+  }
+
+  .seal-inner {
+    border: 1px solid var(--accent);
+    border-radius: 7px;
+    padding: 10px 34px 12px;
+    background: rgba(255, 253, 249, 0.85);
+    min-width: 196px;
+    text-align: center;
+  }
+
+  .seal-rank {
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", Georgia, serif;
+    font-size: 46px;
+    font-weight: 800;
+    color: var(--accent);
+    letter-spacing: 0.16em;
+    padding-left: 0.16em;
+    line-height: 1.15;
+  }
+
+  .seal-tag {
+    position: absolute;
+    top: -11px;
+    right: -14px;
+    background: var(--accent);
+    color: #FFFDF8;
+    font-family: "Noto Serif CJK SC", "Songti SC", serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 3px 7px;
+    border-radius: 4px;
+    transform: rotate(8deg);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  }
+
+  .stars-row {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: #776C5F;
+  }
+
+  .stars-icons {
+    letter-spacing: 0.14em;
+    font-size: 15px;
+    color: var(--gold);
+  }
+
+  .stars-empty {
+    color: #D8CEBC;
+  }
+
+  /* Omikuji Verse Box */
+  .verse-box {
+    background: #FFFDF9;
+    border: 1px solid #E6DAC6;
+    border-left: 3.5px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 14px 16px 12px;
+    margin-bottom: 16px;
+  }
+
+  .verse-text {
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+    font-size: 15.5px;
+    line-height: 1.72;
+    color: #2C2520;
+    word-break: break-word;
+  }
+
+  .verse-author {
+    margin-top: 8px;
+    text-align: right;
+    font-size: 12px;
+    color: #8A7E70;
+    letter-spacing: 0.06em;
+  }
+
+  /* Almanac Grid: 今日宜 / 今日忌 */
+  .almanac-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .almanac-card {
+    background: rgba(255, 255, 255, 0.74);
+    border: 1px solid #E7DCC8;
+    border-radius: 8px;
+    padding: 11px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .almanac-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    font-family: "Noto Serif CJK SC", "Songti SC", serif;
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .badge-yi {
+    background: var(--accent);
+    color: #FFFDF8;
+  }
+
+  .badge-ji {
+    background: #4F565E;
+    color: #FFFDF8;
+  }
+
+  .almanac-items {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #362F29;
+    line-height: 1.35;
+  }
+
+  /* Lucky Attributes Strip */
+  .lucky-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    padding: 10px 8px;
+    background: rgba(242, 234, 219, 0.65);
+    border: 1px solid #E5D9C3;
+    border-radius: 8px;
+  }
+
+  .lucky-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border-right: 1px solid #DFD3BC;
+  }
+
+  .lucky-cell:last-child {
+    border-right: none;
+  }
+
+  .lucky-label {
+    font-size: 11px;
+    color: #84786A;
+    letter-spacing: 0.08em;
+  }
+
+  .lucky-val {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #2B2520;
+  }
+
+  .color-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    flex-shrink: 0;
+  }
+
+  .lucky-num {
+    font-family: "Noto Serif CJK SC", Georgia, serif;
+    font-size: 15px;
+    color: var(--accent-dark);
+  }
+
+  /* Footer */
+  .footer {
+    margin-top: 14px;
+    text-align: center;
+    font-size: 11px;
+    color: #968A7B;
+    letter-spacing: 0.16em;
+  }
+</style>
+</head>
+<body>
+  <div id="card">
+    <div class="frame-outer">
+      <div class="frame-inner">
+        <span class="corner corner-tl"></span>
+        <span class="corner corner-tr"></span>
+        <span class="corner corner-bl"></span>
+        <span class="corner corner-br"></span>
+
+        <div class="shrine-top">
+          <span class="shrine-line"></span>
+          <span class="shrine-title">御神籤 · OMIKUJI</span>
+          <span class="shrine-line"></span>
+        </div>
+
+        <div class="user-row">
+          <div class="avatar-wrap">
+            {% if avatar_data_uri %}
+            <img class="avatar-img" src="{{ avatar_data_uri }}" alt="avatar">
+            {% else %}
+            <div class="avatar-fallback">{{ monogram }}</div>
+            {% endif %}
+          </div>
+          <div class="user-meta">
+            <div class="user-name">{{ nickname }}</div>
+            <div class="user-date">{{ date_display }}</div>
+          </div>
+        </div>
+
+        <div class="fortune-hero">
+          <div class="seal-container">
+            <span class="seal-tag">{{ theme.seal_tag }}</span>
+            <div class="seal-inner">
+              <div class="seal-rank">{{ luck_name }}</div>
+            </div>
+          </div>
+          <div class="stars-row">
+            <span>幸运指数</span>
+            <span class="stars-icons">
+              {%- for _ in range(stars) %}★{% endfor -%}
+              <span class="stars-empty">{%- for _ in range(5 - stars) %}★{% endfor -%}</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="verse-box">
+          <p class="verse-text">{{ verse }}</p>
+          <div class="verse-author">—— 御神签 · {{ chara_name }}</div>
+        </div>
+
+        <div class="almanac-grid">
+          <div class="almanac-card">
+            <div class="almanac-badge badge-yi">宜</div>
+            <div class="almanac-items">
+              {% for item in yi_list %}
+              <span>{{ item }}</span>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="almanac-card">
+            <div class="almanac-badge badge-ji">忌</div>
+            <div class="almanac-items">
+              {% for item in ji_list %}
+              <span>{{ item }}</span>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <div class="lucky-bar">
+          <div class="lucky-cell">
+            <span class="lucky-label">幸运色</span>
+            <span class="lucky-val">
+              <span class="color-dot" style="background: {{ lucky_color_hex }};"></span>
+              <span>{{ lucky_color_name }}</span>
+            </span>
+          </div>
+          <div class="lucky-cell">
+            <span class="lucky-label">幸运数字</span>
+            <span class="lucky-val lucky-num">{{ lucky_number }}</span>
+          </div>
+          <div class="lucky-cell">
+            <span class="lucky-label">今日签主</span>
+            <span class="lucky-val">{{ chara_name }}</span>
+          </div>
+        </div>
+
+        <div class="footer">每日一签 · 心诚则灵</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -155,11 +155,30 @@
     padding-top: 15px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 8px 16px;
     font-size: 14px;
     color: #9ba3b4;
+  }
+
+  .sig-saver {
+    font-size: 12.5px;
+    color: rgba(155, 163, 180, 0.72);
+    letter-spacing: 0.2px;
+    max-width: 240px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sig-main {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
   }
 
   .sig-dash {
@@ -293,10 +312,26 @@
     font-size: 18px;
   }
 
+  .plaque-author-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
   .plaque-name {
     font-size: 15px;
     font-weight: 600;
     color: #ebeef5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .plaque-saver {
+    font-size: 12px;
+    color: rgba(155, 163, 180, 0.72);
+    letter-spacing: 0.2px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -342,10 +377,15 @@
           <div class="quote-mark">“</div>
           <div class="quote-body">{{ content }}</div>
           <div class="quote-footer">
-            <span class="sig-dash">——</span>
-            <span class="sig-author">{{ author_name }}</span>
-            <span class="sig-dot">·</span>
-            <span class="sig-date">{{ date_str }}</span>
+            {% if saver_name %}
+            <span class="sig-saver">由 {{ saver_name }} 入典</span>
+            {% endif %}
+            <div class="sig-main">
+              <span class="sig-dash">——</span>
+              <span class="sig-author">{{ author_name }}</span>
+              <span class="sig-dot">·</span>
+              <span class="sig-date">{{ date_str }}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -376,7 +416,12 @@
             <div class="avatar-fallback">{{ author_initial }}</div>
             {% endif %}
           </div>
-          <div class="plaque-name">{{ author_name }}</div>
+          <div class="plaque-author-info">
+            <div class="plaque-name">{{ author_name }}</div>
+            {% if saver_name %}
+            <div class="plaque-saver">由 {{ saver_name }} 入典</div>
+            {% endif %}
+          </div>
         </div>
         <div class="plaque-meta">
           <span class="plaque-id">#{{ quote_id }}</span>
@@ -420,10 +465,15 @@
       </div>
 
       <div class="quote-footer">
-        <span class="sig-dash">——</span>
-        <span class="sig-author">{{ author_name }}</span>
-        <span class="sig-dot">·</span>
-        <span class="sig-date">{{ date_str }}</span>
+        {% if saver_name %}
+        <span class="sig-saver">由 {{ saver_name }} 入典</span>
+        {% endif %}
+        <div class="sig-main">
+          <span class="sig-dash">——</span>
+          <span class="sig-author">{{ author_name }}</span>
+          <span class="sig-dot">·</span>
+          <span class="sig-date">{{ date_str }}</span>
+        </div>
       </div>
       {% endif %}
     </div>

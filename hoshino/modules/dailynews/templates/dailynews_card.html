@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    width: 620px;
+    background: #F4EFE4;
+    font-family: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #232624;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #card {
+    width: 620px;
+    background: linear-gradient(180deg, #FCF9F2 0%, #FAF6EC 100%);
+    padding: 28px 30px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Subtle warm morning sun glow in top-right */
+  #card::before {
+    content: "";
+    position: absolute;
+    top: -90px;
+    right: -70px;
+    width: 260px;
+    height: 260px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(224, 152, 74, 0.14) 0%, rgba(224, 152, 74, 0) 70%);
+    pointer-events: none;
+  }
+
+  /* Top Editorial Masthead */
+  .masthead {
+    position: relative;
+    padding-bottom: 16px;
+    border-bottom: 2px solid #262926;
+  }
+
+  .masthead-eyebrow {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: #9C5A3C;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .masthead-pill {
+    background: #F2E5D5;
+    color: #8C472B;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+  }
+
+  .masthead-title {
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", Georgia, serif;
+    font-size: 27px;
+    font-weight: 700;
+    color: #1B1E1C;
+    letter-spacing: 0.06em;
+    line-height: 1.25;
+  }
+
+  .masthead-title .accent-dot {
+    color: #C25938;
+    margin: 0 2px;
+  }
+
+  .date-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #DFD5C2;
+    font-size: 13px;
+    color: #5C5B55;
+  }
+
+  .date-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 500;
+    color: #363936;
+  }
+
+  .date-sep {
+    color: #C9BBA5;
+  }
+
+  .date-lunar {
+    color: #8C5A3C;
+    font-weight: 500;
+  }
+
+  .date-right {
+    font-size: 12px;
+    color: #8A8275;
+  }
+
+  /* News List */
+  .news-section {
+    margin-top: 6px;
+    padding: 4px 0 6px;
+    border-top: 1px solid #DFD5C2;
+  }
+
+  .news-list {
+    list-style: none;
+  }
+
+  .news-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 11px 2px;
+    border-bottom: 1px solid #ECE3D3;
+  }
+
+  .news-item:last-child {
+    border-bottom: none;
+  }
+
+  .news-badge {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+    border-radius: 6px;
+    background: #F2E7D8;
+    border: 1px solid #E2D1BA;
+    color: #9A482B;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+
+  .news-item:nth-child(-n+3) .news-badge {
+    background: #C25938;
+    border-color: #C25938;
+    color: #FFFDF9;
+  }
+
+  .news-text {
+    font-size: 14.5px;
+    line-height: 1.62;
+    color: #262A27;
+    word-break: break-word;
+    letter-spacing: 0.01em;
+  }
+
+  /* Daily Tip Quote Box */
+  .tip-box {
+    margin-top: 14px;
+    background: #F4ECDD;
+    border-left: 3.5px solid #C25938;
+    border-radius: 0 8px 8px 0;
+    padding: 13px 16px;
+    position: relative;
+  }
+
+  .tip-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #9A482B;
+    margin-bottom: 5px;
+  }
+
+  .tip-content {
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+    font-size: 14px;
+    line-height: 1.65;
+    color: #3D3831;
+  }
+
+  /* Footer Colophon */
+  .footer {
+    margin-top: 16px;
+    padding-top: 10px;
+    border-top: 1px solid #E4DAC7;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: #8E8577;
+  }
+
+  .footer-brand {
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: #776E60;
+  }
+</style>
+</head>
+<body>
+  <div id="card">
+    <header class="masthead">
+      <div class="masthead-eyebrow">
+        <span>DAILY 60S MORNING BRIEFING</span>
+        <span class="masthead-pill">精选 {{ news_count }} 条</span>
+      </div>
+      <h1 class="masthead-title">每日 60 秒<span class="accent-dot">·</span>晨间简报</h1>
+      <div class="date-bar">
+        <div class="date-left">
+          <span>{{ date }}</span>
+          {% if day_of_week %}
+          <span class="date-sep">/</span>
+          <span>{{ day_of_week }}</span>
+          {% endif %}
+          {% if lunar_date %}
+          <span class="date-sep">/</span>
+          <span class="date-lunar">{{ lunar_date }}</span>
+          {% endif %}
+        </div>
+        <div class="date-right">每天一分钟，读懂世界</div>
+      </div>
+    </header>
+
+    <section class="news-section">
+      <ol class="news-list">
+        {% for item in news %}
+        <li class="news-item">
+          <span class="news-badge">{{ "%02d"|format(loop.index) }}</span>
+          <p class="news-text">{{ item }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    {% if tip %}
+    <aside class="tip-box">
+      <div class="tip-label">每日微语 · DAILY QUOTE</div>
+      <p class="tip-content">{{ tip }}</p>
+    </aside>
+    {% endif %}
+
+    <footer class="footer">
+      <span class="footer-brand">60S MORNING EDITION</span>
+      <span>祝你今日顺心 · 元气满满</span>
+    </footer>
+  </div>
+</body>
+</html>

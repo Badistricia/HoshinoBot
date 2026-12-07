@@ -26,6 +26,7 @@ sv_help = """
 - [查语录 关键词 / 搜索语录 关键词] 搜索群内语录（支持搜「图片」，最多显示 10 条）
 - [看语录 编号] 生成并查看指定编号语录卡片
 - [删语录 编号 / 删除语录 编号] 删除指定编号语录（管理员或原收录者）
+- [导入精华 / 同步精华] 一键导入本群精华消息为语录（仅管理员）
 """.strip()
 
 sv = Service("quotes", enable_on_default=True, bundle="通用", help_=sv_help)
@@ -42,6 +43,7 @@ MAX_IMAGES_PER_QUOTE = 3
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_GIF_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_DIM = 1280
+_IMPORTING_GROUPS: set[int] = set()
 
 
 def _extract_reply_id(ev: CQEvent) -> Optional[int]:
@@ -77,11 +79,11 @@ def _append_unique_url(urls: List[str], seen: set[str], raw_url: Any) -> None:
     urls.append(cleaned)
 
 
-def _extract_content_and_images_from_msg_info(
-    msg_info: Dict[str, Any],
+def _extract_content_and_images(
+    raw_msg: Any,
+    fallback_raw_str: str = "",
 ) -> Tuple[str, List[str]]:
-    """Extract cleaned plain text and up to 3 deduplicated image URLs from OneBot11 get_msg info."""
-    raw_msg = msg_info.get("message")
+    """Extract cleaned plain text and up to 3 deduplicated image URLs from OneBot11 segments or CQ string."""
     image_urls: List[str] = []
     seen_urls: set[str] = set()
 
@@ -108,7 +110,7 @@ def _extract_content_and_images_from_msg_info(
                     _append_unique_url(image_urls, seen_urls, url)
         text = "".join(text_parts)
     else:
-        raw_str = str(msg_info.get("raw_message") or raw_msg or "")
+        raw_str = str(fallback_raw_str or raw_msg or "")
         for match in _CQ_MEDIA_RE.finditer(raw_str):
             seg_type = match.group(1)
             params_str = match.group(2)
@@ -127,6 +129,46 @@ def _extract_content_and_images_from_msg_info(
     text = _CQ_RE.sub("", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     return text, image_urls
+
+
+def _extract_content_and_images_from_msg_info(
+    msg_info: Dict[str, Any],
+) -> Tuple[str, List[str]]:
+    """Extract cleaned plain text and up to 3 deduplicated image URLs from OneBot11 get_msg info."""
+    return _extract_content_and_images(
+        msg_info.get("message"),
+        fallback_raw_str=str(msg_info.get("raw_message") or ""),
+    )
+
+
+def _extract_sender_name(sender: Any, fallback_uid: int) -> str:
+    if isinstance(sender, dict):
+        name = sender.get("card") or sender.get("nickname")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return str(fallback_uid)
+
+
+async def _resolve_saver_name(bot, group_id: int, quote: Dict[str, Any]) -> str:
+    """Return saver_name from quote row, or lazily query group member info for legacy rows."""
+    stored = (quote.get("saver_name") or "").strip()
+    if stored:
+        return stored
+    try:
+        saver_id = int(quote.get("saver_id") or 0)
+    except (TypeError, ValueError):
+        return ""
+    if saver_id <= 0:
+        return ""
+    try:
+        info = await bot.get_group_member_info(group_id=int(group_id), user_id=saver_id)
+        if isinstance(info, dict):
+            name = (info.get("card") or info.get("nickname") or "").strip()
+            if name:
+                return name
+    except Exception as exc:
+        sv.logger.debug("Lazy lookup saver_name failed for %s in group %s: %s", saver_id, group_id, exc)
+    return str(saver_id)
 
 
 def _process_and_save_image_bytes(
@@ -231,6 +273,7 @@ async def _send_quote_card(
 ) -> None:
     card_path: Optional[Path] = None
     try:
+        saver_name = await _resolve_saver_name(bot, ev.group_id, quote)
         card_path = await renderer.render_quote_card(
             quote_id=quote["id"],
             author_id=quote["author_id"],
@@ -238,6 +281,7 @@ async def _send_quote_card(
             content=quote["content"],
             created_at=quote["created_at"],
             images=quote.get("images") or [],
+            saver_name=saver_name,
         )
         msg = Message(MessageSegment.image(f"file:///{card_path}"))
         if footer_text:
@@ -289,14 +333,19 @@ async def record_quote(bot, ev: CQEvent):
             return
 
     author_name = (sender.get("card") or sender.get("nickname") or str(author_id)).strip()
+    saver_name = _extract_sender_name(getattr(ev, "sender", None), ev.user_id)
     qid = store.add_quote(
         group_id=ev.group_id,
         author_id=author_id,
         author_name=author_name,
         content=content,
         saver_id=ev.user_id,
+        saver_name=saver_name,
         images=saved_images,
     )
+    if qid is None:
+        await bot.send(ev, "入典失败，该条语录已存在~")
+        return
     quote = store.get_quote_by_id(ev.group_id, qid)
     if quote is None:
         await bot.send(ev, f"已入典 #{qid}")
@@ -409,3 +458,117 @@ async def delete_quote_cmd(bot, ev: CQEvent):
         await bot.send(ev, f"已删除语录 #{qid}")
     else:
         await bot.send(ev, f"删除语录 #{qid} 失败，请稍后再试~")
+
+
+@sv.on_fullmatch(("导入精华", "同步精华"))
+async def import_essence_quotes_cmd(bot, ev: CQEvent):
+    if not priv.check_priv(ev, priv.ADMIN):
+        await bot.send(ev, "只有群管理员或群主才能导入群精华哦~")
+        return
+
+    gid = int(ev.group_id)
+    if gid in _IMPORTING_GROUPS:
+        await bot.send(ev, "本群正在导入群精华中，请稍候~")
+        return
+
+    _IMPORTING_GROUPS.add(gid)
+    try:
+        try:
+            raw_essence = await bot.get_essence_msg_list(group_id=gid)
+        except Exception as exc:
+            sv.logger.warning("get_essence_msg_list(%s) failed: %s", gid, exc)
+            await bot.send(ev, "获取群精华消息列表失败，请确认协议端支持该接口并稍后再试~")
+            return
+
+        if isinstance(raw_essence, dict) and isinstance(raw_essence.get("data"), list):
+            essence_list = raw_essence["data"]
+        elif isinstance(raw_essence, list):
+            essence_list = raw_essence
+        else:
+            essence_list = []
+
+        if not essence_list:
+            await bot.send(ev, "本群当前没有可导入的精华消息~")
+            return
+
+        imported = 0
+        skipped_existing = 0
+        skipped_invalid = 0
+
+        for item in essence_list:
+            if not isinstance(item, dict):
+                skipped_invalid += 1
+                continue
+
+            raw_msg_id = item.get("message_id")
+            try:
+                essence_msg_id = int(raw_msg_id)
+            except (TypeError, ValueError):
+                skipped_invalid += 1
+                continue
+
+            if store.has_essence_quote(gid, essence_msg_id):
+                skipped_existing += 1
+                continue
+
+            content_text, image_urls = _extract_content_and_images(item.get("content"))
+            if not content_text and not image_urls:
+                skipped_invalid += 1
+                continue
+
+            try:
+                author_id = int(item.get("sender_id"))
+            except (TypeError, ValueError):
+                skipped_invalid += 1
+                continue
+
+            author_name = str(item.get("sender_nick") or author_id).strip() or str(author_id)
+
+            try:
+                operator_id = int(item.get("operator_id"))
+            except (TypeError, ValueError):
+                operator_id = int(ev.user_id)
+
+            operator_nick = str(item.get("operator_nick") or operator_id).strip() or str(operator_id)
+
+            created_at: Optional[int] = None
+            raw_time = item.get("operator_time")
+            if raw_time is not None:
+                try:
+                    parsed_time = int(raw_time)
+                    if parsed_time > 0:
+                        created_at = parsed_time
+                except (TypeError, ValueError):
+                    created_at = None
+
+            saved_images: List[str] = []
+            if image_urls:
+                saved_images = await _download_and_save_images(gid, image_urls)
+                if not content_text and not saved_images:
+                    skipped_invalid += 1
+                    continue
+
+            qid = store.add_quote(
+                group_id=gid,
+                author_id=author_id,
+                author_name=author_name,
+                content=content_text,
+                saver_id=operator_id,
+                saver_name=operator_nick,
+                essence_msg_id=essence_msg_id,
+                created_at=created_at,
+                images=saved_images,
+            )
+            if qid is None:
+                if saved_images:
+                    store._cleanup_image_files(saved_images)
+                skipped_existing += 1
+            else:
+                imported += 1
+
+        await bot.send(
+            ev,
+            f"已从群精华导入 {imported} 条语录（跳过已存在 {skipped_existing} 条、空白/无效 {skipped_invalid} 条）",
+        )
+    finally:
+        _IMPORTING_GROUPS.discard(gid)

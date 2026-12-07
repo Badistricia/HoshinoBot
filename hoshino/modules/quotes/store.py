@@ -55,8 +55,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 author_name TEXT NOT NULL,
                 content TEXT NOT NULL,
                 saver_id INTEGER NOT NULL,
+                saver_name TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
-                images_json TEXT NOT NULL DEFAULT '[]'
+                images_json TEXT NOT NULL DEFAULT '[]',
+                essence_msg_id INTEGER DEFAULT NULL
             )
             """
         )
@@ -68,9 +70,34 @@ def init_db(db_path: Optional[Path] = None) -> None:
             conn.execute(
                 "ALTER TABLE quotes ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'"
             )
+        if "saver_name" not in columns:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN saver_name TEXT NOT NULL DEFAULT ''"
+            )
+        if "essence_msg_id" not in columns:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN essence_msg_id INTEGER DEFAULT NULL"
+            )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_quotes_group_author ON quotes(group_id, author_id)"
         )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_quotes_group_essence ON quotes(group_id, essence_msg_id)"
+        )
+
+
+def has_essence_quote(
+    group_id: int,
+    essence_msg_id: int,
+    db_path: Optional[Path] = None,
+) -> bool:
+    """Check whether a quote imported from the given essence message already exists in the group."""
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM quotes WHERE group_id = ? AND essence_msg_id = ? LIMIT 1",
+            (int(group_id), int(essence_msg_id)),
+        ).fetchone()
+    return row is not None
 
 
 def add_quote(
@@ -82,11 +109,15 @@ def add_quote(
     created_at: Optional[int] = None,
     db_path: Optional[Path] = None,
     images: Optional[List[str]] = None,
-) -> int:
-    """Insert a new quote and return its auto-incremented ID."""
+    saver_name: str = "",
+    essence_msg_id: Optional[int] = None,
+) -> Optional[int]:
+    """Insert a new quote and return its auto-incremented ID, or None if duplicate essence_msg_id."""
     ts = int(created_at if created_at is not None else time.time())
     clean_name = (author_name or str(author_id)).strip()[:64]
     clean_content = (content or "").strip()
+    clean_saver_name = (saver_name or "").strip()[:64]
+    clean_essence_id = int(essence_msg_id) if essence_msg_id is not None else None
     clean_images = [
         item.strip()
         for item in (images or [])
@@ -94,12 +125,20 @@ def add_quote(
     ]
     images_json = json.dumps(clean_images, ensure_ascii=False)
     with _connect(db_path) as conn:
+        if clean_essence_id is not None:
+            exists = conn.execute(
+                "SELECT 1 FROM quotes WHERE group_id = ? AND essence_msg_id = ? LIMIT 1",
+                (int(group_id), clean_essence_id),
+            ).fetchone()
+            if exists is not None:
+                return None
         cur = conn.execute(
             """
             INSERT INTO quotes (
-                group_id, author_id, author_name, content, saver_id, created_at, images_json
+                group_id, author_id, author_name, content, saver_id, saver_name,
+                created_at, images_json, essence_msg_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 int(group_id),
@@ -107,8 +146,10 @@ def add_quote(
                 clean_name,
                 clean_content,
                 int(saver_id),
+                clean_saver_name,
                 ts,
                 images_json,
+                clean_essence_id,
             ),
         )
         return int(cur.lastrowid)
@@ -124,7 +165,7 @@ def get_random_quote(
         if author_id is not None:
             row = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
                 FROM quotes
                 WHERE group_id = ? AND author_id = ?
                 ORDER BY RANDOM()
@@ -135,7 +176,7 @@ def get_random_quote(
         else:
             row = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
                 FROM quotes
                 WHERE group_id = ?
                 ORDER BY RANDOM()
@@ -155,7 +196,7 @@ def get_quote_by_id(
     with _connect(db_path) as conn:
         row = conn.execute(
             """
-            SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+            SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
             FROM quotes
             WHERE group_id = ? AND id = ?
             """,
@@ -184,7 +225,7 @@ def search_quotes(
         if match_images:
             rows = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
                 FROM quotes
                 WHERE group_id = ?
                   AND (
@@ -200,7 +241,7 @@ def search_quotes(
         else:
             rows = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
                 FROM quotes
                 WHERE group_id = ?
                   AND (content LIKE ? ESCAPE '\\' OR author_name LIKE ? ESCAPE '\\')

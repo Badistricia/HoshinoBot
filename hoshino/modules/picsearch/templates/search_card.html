@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PicSearch Dossier</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  :root {
+    --bg-base: #090d16;
+    --bg-panel: rgba(18, 25, 40, 0.82);
+    --bg-panel-strong: rgba(24, 33, 53, 0.92);
+    --border-glass: rgba(148, 163, 184, 0.16);
+    --border-bright: rgba(148, 163, 184, 0.28);
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.14);
+    --accent-border: rgba(56, 189, 248, 0.36);
+    --glow-a: rgba(56, 189, 248, 0.18);
+    --glow-b: rgba(99, 102, 241, 0.14);
+  }
+
+  body.mode-anime {
+    --accent: #a78bfa;
+    --accent-soft: rgba(167, 139, 250, 0.15);
+    --accent-border: rgba(167, 139, 250, 0.40);
+    --glow-a: rgba(167, 139, 250, 0.20);
+    --glow-b: rgba(236, 72, 153, 0.12);
+  }
+
+  body.mode-coser {
+    --accent: #fbbf24;
+    --accent-soft: rgba(251, 191, 36, 0.14);
+    --accent-border: rgba(251, 191, 36, 0.42);
+    --glow-a: rgba(251, 191, 36, 0.18);
+    --glow-b: rgba(249, 115, 22, 0.12);
+  }
+
+  body {
+    width: 620px;
+    background: var(--bg-base);
+    color: var(--text-primary);
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .card-root {
+    position: relative;
+    width: 620px;
+    padding: 20px;
+    background:
+      radial-gradient(circle at 12% 8%, var(--glow-a) 0%, transparent 45%),
+      radial-gradient(circle at 88% 18%, var(--glow-b) 0%, transparent 48%),
+      linear-gradient(165deg, #0b1120 0%, #090d16 55%, #070a12 100%);
+    overflow: hidden;
+  }
+
+  .card-root::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+    background-size: 24px 24px;
+    pointer-events: none;
+  }
+
+  .inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Header Panel */
+  .header-panel {
+    display: flex;
+    gap: 16px;
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-glass);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .query-thumb-wrap {
+    flex: 0 0 96px;
+    width: 96px;
+    height: 96px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--accent-border);
+    background: #111827;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .query-thumb-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .header-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+  }
+
+  .mode-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .elapsed-text {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .header-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.25;
+    letter-spacing: 0.2px;
+  }
+
+  .header-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  .engine-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  .engine-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid transparent;
+  }
+
+  .engine-pill.ok-hits {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.34);
+    color: #6ee7b7;
+  }
+
+  .engine-pill.ok-empty {
+    background: rgba(148, 163, 184, 0.12);
+    border-color: rgba(148, 163, 184, 0.24);
+    color: #cbd5e1;
+  }
+
+  .engine-pill.err {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.34);
+    color: #fca5a5;
+  }
+
+  .pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  /* AI Clues Panel (Coser Mode) */
+  .ai-panel {
+    padding: 15px 16px;
+    border-radius: 16px;
+    background: linear-gradient(145deg, rgba(251, 191, 36, 0.12) 0%, rgba(24, 33, 53, 0.90) 65%);
+    border: 1px solid rgba(251, 191, 36, 0.38);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(251, 191, 36, 0.18);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .section-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .section-tag {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--border-glass);
+  }
+
+  .ai-summary {
+    font-size: 13px;
+    line-height: 1.5;
+    color: #fef3c7;
+    margin-bottom: 11px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.55);
+    border-left: 3px solid #fbbf24;
+  }
+
+  .candidate-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .candidate-item {
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(251, 191, 36, 0.20);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .cand-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .cand-identity {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .cand-name {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #ffffff;
+  }
+
+  .cand-platform {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 6px;
+    color: #fde68a;
+    background: rgba(251, 191, 36, 0.16);
+    border: 1px solid rgba(251, 191, 36, 0.30);
+  }
+
+  .cand-handle {
+    font-size: 12px;
+    color: #93c5fd;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  .conf-badge {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .conf-high {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.42);
+  }
+
+  .conf-mid {
+    background: rgba(251, 191, 36, 0.18);
+    color: #fde68a;
+    border: 1px solid rgba(251, 191, 36, 0.42);
+  }
+
+  .conf-low {
+    background: rgba(148, 163, 184, 0.16);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+  }
+
+  .cand-reason {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+  }
+
+  .tags-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .clue-tag {
+    font-size: 11px;
+    color: #cbd5e1;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid var(--border-glass);
+  }
+
+  /* Anime Hero Card (Trace.moe) */
+  .anime-hero {
+    padding: 15px 16px;
+    border-radius: 16px;
+    background: linear-gradient(145deg, rgba(167, 139, 250, 0.14) 0%, rgba(20, 26, 44, 0.92) 70%);
+    border: 1px solid rgba(167, 139, 250, 0.40);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  }
+
+  .anime-hero-body {
+    display: flex;
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  .anime-preview {
+    flex: 0 0 186px;
+    width: 186px;
+    height: 108px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #111827;
+    border: 1px solid rgba(167, 139, 250, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .anime-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .anime-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .anime-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1.3;
+    word-break: break-word;
+  }
+
+  .anime-alt {
+    font-size: 11.5px;
+    color: #c4b5fd;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .anime-meta-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .anime-pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(167, 139, 250, 0.32);
+    color: #ede9fe;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sim-bar-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .sim-bar-track {
+    flex: 1;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.85);
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+  }
+
+  .sim-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #8b5cf6 0%, #c084fc 60%, #38bdf8 100%);
+  }
+
+  .sim-bar-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #ddd6fe;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Results List Panel */
+  .results-panel {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-glass);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
+  }
+
+  .hit-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .hit-row {
+    display: flex;
+    gap: 12px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    align-items: center;
+  }
+
+  .hit-thumb {
+    flex: 0 0 64px;
+    width: 64px;
+    height: 64px;
+    border-radius: 9px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .hit-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .thumb-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-align: center;
+    padding: 4px;
+  }
+
+  .hit-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .hit-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .engine-tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.30);
+  }
+
+  .engine-tag.eng-ascii2d {
+    background: rgba(52, 211, 153, 0.15);
+    color: #6ee7b7;
+    border-color: rgba(52, 211, 153, 0.30);
+  }
+
+  .engine-tag.eng-yandex {
+    background: rgba(251, 146, 60, 0.16);
+    color: #fdba74;
+    border-color: rgba(251, 146, 60, 0.32);
+  }
+
+  .engine-tag.eng-baidu {
+    background: rgba(96, 165, 250, 0.18);
+    color: #93c5fd;
+    border-color: rgba(96, 165, 250, 0.34);
+  }
+
+  .engine-tag.eng-tracemoe {
+    background: rgba(167, 139, 250, 0.18);
+    color: #ddd6fe;
+    border-color: rgba(167, 139, 250, 0.34);
+  }
+
+  .sim-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    font-variant-numeric: tabular-nums;
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.34);
+  }
+
+  .sim-badge.sim-mid {
+    background: rgba(251, 191, 36, 0.16);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.34);
+  }
+
+  .hit-site {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hit-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+
+  .hit-sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    min-width: 0;
+  }
+
+  .hit-author {
+    flex-shrink: 0;
+    color: #cbd5e1;
+    font-weight: 500;
+    max-width: 170px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hit-url {
+    color: #64748b;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .empty-state {
+    padding: 26px 14px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  /* Footer */
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 0;
+    font-size: 10.5px;
+    color: var(--text-muted);
+  }
+</style>
+</head>
+<body class="mode-{{ mode }}">
+  <div class="card-root">
+    <div class="inner">
+
+      <!-- Header -->
+      <div class="header-panel">
+        <div class="query-thumb-wrap">
+          {% if query_thumb_b64 %}
+            <img src="{{ query_thumb_b64 }}" alt="query">
+          {% else %}
+            <div class="thumb-placeholder">QUERY</div>
+          {% endif %}
+        </div>
+        <div class="header-meta">
+          <div class="header-top">
+            <span class="mode-badge">
+              <span class="mode-dot"></span>
+              {{ mode_label }}
+            </span>
+            <span class="elapsed-text">{{ elapsed_text }} · {{ image_dims }}</span>
+          </div>
+          <div>
+            <div class="header-title">{{ header_title }}</div>
+            <div class="header-sub">{{ header_subtitle }}</div>
+          </div>
+          <div class="engine-pills">
+            {% for st in statuses %}
+              {% if st.ok and st.count > 0 %}
+                <span class="engine-pill ok-hits"><span class="pill-dot"></span>{{ st.name }} · {{ st.count }}</span>
+              {% elif st.ok %}
+                <span class="engine-pill ok-empty"><span class="pill-dot"></span>{{ st.name }} · 0</span>
+              {% else %}
+                <span class="engine-pill err"><span class="pill-dot"></span>{{ st.name }} · {{ st.error_label }}</span>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Clues Section (Coser mode only) -->
+      {% if mode == 'coser' and ai_clues %}
+      <div class="ai-panel">
+        <div class="section-head">
+          <span class="section-title">AI 线索研判 · COSER 溯源</span>
+          <span class="section-tag">DeepSeek 多源融合</span>
+        </div>
+        {% if ai_clues.summary %}
+          <div class="ai-summary">{{ ai_clues.summary }}</div>
+        {% endif %}
+        {% if ai_clues.candidates %}
+          <div class="candidate-list">
+            {% for cand in ai_clues.candidates %}
+              <div class="candidate-item">
+                <div class="cand-top">
+                  <div class="cand-identity">
+                    <span class="cand-name">{{ cand.name }}</span>
+                    <span class="cand-platform">{{ cand.platform }}</span>
+                    {% if cand.handle %}
+                      <span class="cand-handle">{{ cand.handle }}</span>
+                    {% endif %}
+                  </div>
+                  {% if cand.confidence == '高' %}
+                    <span class="conf-badge conf-high">置信度 高</span>
+                  {% elif cand.confidence == '中' %}
+                    <span class="conf-badge conf-mid">置信度 中</span>
+                  {% else %}
+                    <span class="conf-badge conf-low">置信度 低</span>
+                  {% endif %}
+                </div>
+                {% if cand.reason %}
+                  <div class="cand-reason">{{ cand.reason }}</div>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% if tags %}
+          <div class="tags-row">
+            {% for tag in tags[:8] %}
+              <span class="clue-tag"># {{ tag }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+      {% elif mode == 'coser' and tags %}
+      <div class="results-panel">
+        <div class="section-head" style="margin-bottom: 6px;">
+          <span class="section-title">引擎实体猜测标签</span>
+        </div>
+        <div class="tags-row" style="margin-top: 0;">
+          {% for tag in tags[:10] %}
+            <span class="clue-tag"># {{ tag }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Anime Hero Card (Trace.moe Top-1) -->
+      {% if mode == 'anime' and top_anime %}
+      <div class="anime-hero">
+        <div class="section-head">
+          <span class="section-title">最佳番剧匹配 · TOP 1</span>
+          <span class="section-tag">Trace.moe + AniList</span>
+        </div>
+        <div class="anime-hero-body">
+          <div class="anime-preview">
+            {% if top_anime.thumbnail_b64 %}
+              <img src="{{ top_anime.thumbnail_b64 }}" alt="preview">
+            {% else %}
+              <div class="thumb-placeholder">PREVIEW</div>
+            {% endif %}
+          </div>
+          <div class="anime-info">
+            <div>
+              <div class="anime-title">{{ top_anime.title }}</div>
+              {% if top_anime.extra.english or top_anime.extra.romaji %}
+                <div class="anime-alt">{{ top_anime.extra.english or top_anime.extra.romaji }}</div>
+              {% endif %}
+            </div>
+            <div class="anime-meta-pills">
+              <span class="anime-pill">{{ top_anime.extra.episode }}</span>
+              <span class="anime-pill">时间点 {{ top_anime.extra.time_range }}</span>
+            </div>
+            <div class="sim-bar-wrap">
+              <div class="sim-bar-track">
+                <div class="sim-bar-fill" style="width: {{ top_anime.sim_pct }}%;"></div>
+              </div>
+              <span class="sim-bar-label">{{ "%.1f"|format(top_anime.similarity or 0) }}%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Hits List -->
+      <div class="results-panel">
+        <div class="section-head">
+          <span class="section-title">{{ list_section_title }}</span>
+          <span class="section-tag">共 {{ total_hits }} 条 · 展示前 {{ hits|length }} 条</span>
+        </div>
+
+        {% if hits %}
+          <div class="hit-list">
+            {% for hit in hits %}
+              <div class="hit-row">
+                <div class="hit-thumb">
+                  {% if hit.thumbnail_b64 %}
+                    <img src="{{ hit.thumbnail_b64 }}" alt="thumb">
+                  {% else %}
+                    <div class="thumb-placeholder">{{ hit.engine_short }}</div>
+                  {% endif %}
+                </div>
+                <div class="hit-content">
+                  <div class="hit-badges">
+                    <span class="engine-tag {{ hit.engine_cls }}">{{ hit.engine }}</span>
+                    {% if hit.similarity is not none %}
+                      <span class="sim-badge {% if hit.similarity < 75 %}sim-mid{% endif %}">{{ "%.1f"|format(hit.similarity) }}%</span>
+                    {% endif %}
+                    {% if hit.extra_badge %}
+                      <span class="section-tag">{{ hit.extra_badge }}</span>
+                    {% endif %}
+                    <span class="hit-site">{{ hit.site }}</span>
+                  </div>
+                  <div class="hit-title">{{ hit.title }}</div>
+                  <div class="hit-sub">
+                    {% if hit.author %}
+                      <span class="hit-author">作者: {{ hit.author }}</span>
+                    {% endif %}
+                    {% if hit.short_url %}
+                      <span class="hit-url">{{ hit.short_url }}</span>
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state">
+            当前引擎未能匹配到可靠出处。<br>
+            可尝试裁剪去除边框/水印，或切换「搜图 / 搜番 / 找鸡」模式重试。
+          </div>
+        {% endif %}
+      </div>
+
+      <!-- Footer -->
+      <div class="footer">
+        <span>PicSearch 情报档案 · 附带高置信度直达链接</span>
+        <span>{{ timestamp }}</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

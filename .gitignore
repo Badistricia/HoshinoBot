@@ -156,3 +156,4 @@ hoshino/modules/remake/data/*.db
 hoshino/modules/remake/data/*.db-wal
 hoshino/modules/remake/data/*.db-shm
 hoshino/modules/mimic/data/
+hoshino/modules/picsearch/secrets.json
