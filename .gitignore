@@ -152,3 +152,6 @@ hoshino/modules/quotes/data/
 hoshino/modules/quotes/temp/
 hoshino/modules/weather/temp/
 hoshino/modules/remake/temp/
+hoshino/modules/remake/data/*.db
+hoshino/modules/remake/data/*.db-wal
+hoshino/modules/remake/data/*.db-shm

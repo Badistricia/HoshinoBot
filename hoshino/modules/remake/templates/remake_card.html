@@ -68,7 +68,7 @@
     border: 1px solid #dfd6c5;
   }
   .player-title {
-    font-size: 26px;
+    font-size: 25px;
     font-weight: 800;
     color: #181c22;
     line-height: 1.25;
@@ -95,11 +95,10 @@
   .meta-chip strong {
     color: #181c22;
   }
-  .meta-chip.ending-chip {
-    background: #fef3c7;
-    border-color: #f3d07a;
-    color: #92400e;
-  }
+  .meta-chip.judge-g0 { background: #f3f4f6; border-color: #d1d5db; color: #374151; }
+  .meta-chip.judge-g1 { background: #dbeafe; border-color: #93c5fd; color: #1e40af; }
+  .meta-chip.judge-g2 { background: #f3e8ff; border-color: #d8b4fe; color: #6b21a8; }
+  .meta-chip.judge-g3 { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
 
   /* Rank Stamp */
   .rank-stamp-wrap {
@@ -117,7 +116,6 @@
     transform: rotate(-7deg);
     border: 3px double currentColor;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,0.45);
-    position: relative;
   }
   .rank-stamp-label {
     font-size: 10px;
@@ -132,15 +130,15 @@
     letter-spacing: 0.5px;
   }
   .rank-SSR { color: #b91c1c; background: rgba(254, 226, 226, 0.55); }
-  .rank-S   { color: #b45309; background: rgba(254, 243, 199, 0.7); }
-  .rank-A   { color: #1d4ed8; background: rgba(219, 234, 254, 0.65); }
-  .rank-B   { color: #0f766e; background: rgba(204, 251, 241, 0.65); }
-  .rank-C   { color: #4b5563; background: rgba(243, 244, 246, 0.8); }
-  .rank-D   { color: #6b7280; background: rgba(229, 231, 235, 0.7); }
+  .rank-S   { color: #b45309; background: rgba(254, 243, 199, 0.72); }
+  .rank-A   { color: #6d28d9; background: rgba(237, 233, 254, 0.72); }
+  .rank-B   { color: #1d4ed8; background: rgba(219, 234, 254, 0.68); }
+  .rank-C   { color: #0f766e; background: rgba(204, 251, 241, 0.65); }
+  .rank-D   { color: #6b7280; background: rgba(229, 231, 235, 0.75); }
 
   /* Sections */
   .section {
-    padding: 16px 26px;
+    padding: 15px 26px;
     border-bottom: 1px solid #efe9dd;
   }
   .section:last-of-type {
@@ -174,7 +172,7 @@
     color: #8f8270;
   }
 
-  /* Talents */
+  /* Talents (grade 0..3) */
   .talents-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -195,12 +193,12 @@
     gap: 6px;
   }
   .talent-name {
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 800;
     line-height: 1.25;
   }
   .talent-rarity {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 999px;
@@ -211,219 +209,325 @@
     line-height: 1.4;
     opacity: 0.9;
   }
+  .talent-g0 { background: #f8f6f2; border-color: #e2dacd; color: #3f3931; }
+  .talent-g0 .talent-rarity { background: #e7e0d4; color: #5c5347; }
+  .talent-g1 { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+  .talent-g1 .talent-rarity { background: #dbeafe; color: #1d4ed8; }
+  .talent-g2 { background: #faf5ff; border-color: #e9d5ff; color: #581c87; }
+  .talent-g2 .talent-rarity { background: #f3e8ff; color: #7e22ce; }
+  .talent-g3 { background: #fffbeb; border-color: #fcd34d; color: #78350f; }
+  .talent-g3 .talent-rarity { background: #f59e0b; color: #ffffff; }
 
-  .talent-legendary {
-    background: #fffbeb;
-    border-color: #f59e0b;
-    color: #92400e;
-  }
-  .talent-legendary .talent-rarity {
-    background: #fef3c7;
-    color: #b45309;
-    border: 1px solid #f59e0b;
-  }
-  .talent-epic {
-    background: #faf5ff;
-    border-color: #c084fc;
-    color: #6b21a8;
-  }
-  .talent-epic .talent-rarity {
-    background: #f3e8ff;
-    color: #7e22ce;
-    border: 1px solid #c084fc;
-  }
-  .talent-rare {
-    background: #f0f9ff;
-    border-color: #38bdf8;
-    color: #075985;
-  }
-  .talent-rare .talent-rarity {
-    background: #e0f2fe;
-    color: #0369a1;
-    border: 1px solid #38bdf8;
-  }
-  .talent-common {
-    background: #f8f9fa;
-    border-color: #d1d5db;
-    color: #374151;
-  }
-  .talent-common .talent-rarity {
-    background: #e5e7eb;
-    color: #4b5563;
-    border: 1px solid #d1d5db;
-  }
-
-  /* Attributes */
+  /* 5-dim Stats */
   .stats-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 10px 18px;
   }
   .stat-item {
-    background: #faf7f0;
-    border: 1px solid #ebe3d5;
-    border-radius: 10px;
-    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .stat-item.stat-full {
+    grid-column: span 2;
   }
   .stat-top {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: baseline;
-    margin-bottom: 6px;
+    font-size: 12.5px;
+  }
+  .stat-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .stat-label {
-    font-size: 13px;
     font-weight: 700;
-    color: #374151;
+    color: #363029;
+  }
+  .stat-code {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #9c8f7d;
+    letter-spacing: 0.4px;
+  }
+  .stat-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .stat-nums {
-    font-size: 13px;
     font-weight: 800;
-    color: #111827;
+    color: #1f242b;
     font-variant-numeric: tabular-nums;
   }
   .stat-base {
     font-size: 11px;
     font-weight: 500;
-    color: #78716c;
-    margin-left: 4px;
+    color: #8c8070;
   }
+  .judge-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 5px;
+  }
+  .judge-pill.g0 { background: #ece8e0; color: #574e42; }
+  .judge-pill.g1 { background: #dbeafe; color: #1d4ed8; }
+  .judge-pill.g2 { background: #f3e8ff; color: #7e22ce; }
+  .judge-pill.g3 { background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; }
+
   .bar-track {
-    height: 8px;
+    height: 7px;
     border-radius: 999px;
-    background: #e7e0d3;
+    background: #efe9de;
     overflow: hidden;
   }
   .bar-fill {
     height: 100%;
     border-radius: 999px;
   }
-  .bar-charm    { background: linear-gradient(90deg, #ec4899, #f43f5e); }
-  .bar-intel    { background: linear-gradient(90deg, #3b82f6, #6366f1); }
-  .bar-strength { background: linear-gradient(90deg, #10b981, #059669); }
-  .bar-wealth   { background: linear-gradient(90deg, #f59e0b, #d97706); }
+  .bar-CHR { background: linear-gradient(90deg, #f472b6, #ec4899); }
+  .bar-INT { background: linear-gradient(90deg, #60a5fa, #2563eb); }
+  .bar-STR { background: linear-gradient(90deg, #34d399, #059669); }
+  .bar-MNY { background: linear-gradient(90deg, #fbbf24, #d97706); }
+  .bar-SPR { background: linear-gradient(90deg, #a78bfa, #7c3aed); }
+
+  /* Achievements */
+  .ach-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px 10px;
+  }
+  .ach-badge {
+    border-radius: 10px;
+    padding: 8px 11px;
+    border: 1px solid transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ach-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .ach-name {
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+  .ach-grade {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .ach-desc {
+    font-size: 11px;
+    opacity: 0.88;
+    line-height: 1.35;
+  }
+  .ach-g0 { background: #f8f6f2; border-color: #e2dacd; color: #3f3931; }
+  .ach-g0 .ach-grade { background: #e7e0d4; color: #5c5347; }
+  .ach-g1 { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+  .ach-g1 .ach-grade { background: #dbeafe; color: #1d4ed8; }
+  .ach-g2 { background: #faf5ff; border-color: #e9d5ff; color: #581c87; }
+  .ach-g2 .ach-grade { background: #f3e8ff; color: #7e22ce; }
+  .ach-g3 { background: #fffbeb; border-color: #fcd34d; color: #78350f; }
+  .ach-g3 .ach-grade { background: #f59e0b; color: #ffffff; }
 
   /* Timeline */
   .timeline {
-    position: relative;
-    padding-left: 16px;
-  }
-  .timeline::before {
-    content: "";
-    position: absolute;
-    left: 6px;
-    top: 10px;
-    bottom: 10px;
-    width: 2px;
-    background: #e5dccb;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
   }
   .tl-row {
-    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 7px 10px;
-    margin-bottom: 6px;
+    padding: 7px 11px;
     border-radius: 10px;
-    background: #ffffff;
-    border: 1px solid #f0eadf;
-  }
-  .tl-row:last-child {
-    margin-bottom: 0;
-  }
-  .tl-row::before {
-    content: "";
-    position: absolute;
-    left: -14px;
-    top: 14px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #c7baa4;
-    border: 2px solid #fffdf9;
+    background: #faf8f3;
+    border: 1px solid #efe9dd;
   }
   .tl-row.ev-rare {
     background: #fffbeb;
     border-color: #fde68a;
   }
-  .tl-row.ev-rare::before {
-    background: #d97706;
+  .tl-row.ev-branch {
+    background: #f0f9ff;
+    border-color: #bae6fd;
   }
-  .tl-row.ev-bad {
+  .tl-row.ev-talent {
+    background: #faf5ff;
+    border-color: #e9d5ff;
+  }
+  .tl-row.ev-ending {
     background: #fef2f2;
     border-color: #fecaca;
   }
-  .tl-row.ev-bad::before {
-    background: #dc2626;
-  }
-  .tl-row.ev-ending {
-    background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%);
-    border-color: #f59e0b;
-    box-shadow: 0 2px 8px rgba(217, 119, 6, 0.12);
-  }
-  .tl-row.ev-ending::before {
-    background: #b91c1c;
-    width: 10px;
-    height: 10px;
-    left: -15px;
-    top: 13px;
-  }
   .age-pill {
     flex-shrink: 0;
-    min-width: 48px;
+    min-width: 52px;
     text-align: center;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 800;
-    font-variant-numeric: tabular-nums;
     padding: 2px 7px;
     border-radius: 6px;
-    background: #f1ece2;
-    color: #574b3a;
+    background: #ece5d8;
+    color: #54493b;
+    font-variant-numeric: tabular-nums;
     margin-top: 1px;
   }
-  .ev-rare .age-pill {
-    background: #fef3c7;
-    color: #92400e;
-  }
-  .ev-bad .age-pill {
+  .ev-ending .age-pill {
     background: #fee2e2;
     color: #991b1b;
   }
-  .ev-ending .age-pill {
-    background: #b91c1c;
-    color: #ffffff;
-  }
   .ev-body {
     flex: 1;
-    font-size: 13px;
+    font-size: 12.8px;
     line-height: 1.5;
     color: #27272a;
   }
   .ev-tag {
     display: inline-block;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 700;
     padding: 0 6px;
     border-radius: 4px;
     margin-right: 5px;
     vertical-align: 1px;
-  }
-  .ev-rare .ev-tag {
-    background: #f59e0b;
+    background: #78716c;
     color: #ffffff;
   }
-  .ev-bad .ev-tag {
-    background: #ef4444;
+  .ev-rare .ev-tag { background: #d97706; }
+  .ev-branch .ev-tag { background: #0284c7; }
+  .ev-talent .ev-tag { background: #7c3aed; }
+  .ev-ending .ev-tag { background: #991b1b; }
+
+  /* Next-life 6-choose-3 Talent Pool */
+  .pool-section {
+    background: linear-gradient(180deg, #fffdf8 0%, #faf6ec 100%);
+  }
+  .unlock-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+  }
+  .pool-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px 10px;
+  }
+  .pool-card {
+    border-radius: 12px;
+    padding: 9px 11px;
+    border: 1px solid transparent;
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+  }
+  .pool-idx {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    margin-top: 1px;
+  }
+  .pool-card.is-current .pool-idx {
+    background: #6b5b47;
     color: #ffffff;
   }
-  .ev-ending .ev-tag {
-    background: #991b1b;
+  .pool-card.is-new .pool-idx {
+    background: #d97706;
     color: #ffffff;
+    box-shadow: 0 2px 6px rgba(217, 119, 6, 0.28);
+  }
+  .pool-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .pool-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .pool-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .pool-name {
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+  .origin-badge {
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .origin-cur {
+    background: #e5dfd2;
+    color: #574b3d;
+  }
+  .origin-new {
+    background: #dc2626;
+    color: #ffffff;
+  }
+  .pool-desc {
+    font-size: 11px;
+    line-height: 1.38;
+    opacity: 0.9;
+  }
+  .pool-guide {
+    margin-top: 10px;
+    padding: 7px 12px;
+    border-radius: 9px;
+    background: #f3ede0;
+    border: 1px dashed #d6c8b0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #5c4f3d;
+    text-align: center;
+  }
+  .pool-exhausted-section {
+    padding: 10px 26px;
+    border-bottom: 1px solid #efe9dd;
+    background: #f8f5ee;
+  }
+  .pool-exhausted-bar {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #7c6f5d;
+    text-align: center;
   }
 
   /* Footer */
   .footer {
-    padding: 16px 26px 20px;
+    padding: 15px 26px 19px;
     background: #faf6ee;
     border-top: 1px dashed #dfd6c7;
   }
@@ -432,11 +536,11 @@
     font-style: italic;
     color: #524739;
     line-height: 1.5;
-    padding: 10px 14px;
+    padding: 9px 13px;
     border-left: 3px solid #d97706;
     background: #fffdf8;
     border-radius: 0 8px 8px 0;
-    margin-bottom: 12px;
+    margin-bottom: 11px;
   }
   .footer-bar {
     display: flex;
@@ -445,17 +549,17 @@
     gap: 12px;
   }
   .score-badge {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 800;
     color: #1f242b;
     background: #efe9dc;
-    padding: 5px 12px;
+    padding: 5px 11px;
     border-radius: 8px;
     border: 1px solid #dfd5c4;
     font-variant-numeric: tabular-nums;
   }
   .hint-text {
-    font-size: 11.5px;
+    font-size: 11px;
     color: #786b59;
   }
 </style>
@@ -468,19 +572,22 @@
       <div class="header">
         <div class="header-left">
           <div class="eyebrow-row">
-            <span class="eyebrow">LIFE ARCHIVE · 人生重开档案</span>
+            <span class="eyebrow">LIFE RESTART ARCHIVE · 人生重开档案</span>
+            <span class="mode-pill">第 {{ tms }} 世</span>
             <span class="mode-pill">{{ "自选属性" if summary.is_custom_stats else "随机开局" }}</span>
           </div>
           <div class="player-title">{{ summary.player_name }} 的新人生</div>
           <div class="meta-row">
-            <span class="meta-chip">享年 <strong>{{ summary.final_age }}</strong> 岁</span>
-            <span class="meta-chip">称号：<strong>{{ summary.life_title }}</strong></span>
-            <span class="meta-chip ending-chip">结局：{{ summary.ending_name }}</span>
+            <span class="meta-chip">享年 <strong>{{ summary.final_age }}</strong> 岁 · {{ summary.age_judge }}</span>
+            <span class="meta-chip judge-g{{ summary.sum_grade }}">总评：<strong>{{ summary.sum_judge }}</strong>（{{ summary.sum_score }} 分）</span>
+            {% if summary.total_achievements > 0 %}
+            <span class="meta-chip">成就 <strong>{{ summary.total_achievements }}</strong> 项</span>
+            {% endif %}
           </div>
         </div>
         <div class="rank-stamp-wrap">
           <div class="rank-stamp rank-{{ summary.rank }}">
-            <span class="rank-stamp-label">ARCHIVE</span>
+            <span class="rank-stamp-label">RANK</span>
             <span class="rank-stamp-val">{{ summary.rank }}</span>
           </div>
         </div>
@@ -488,15 +595,15 @@
 
       <div class="section">
         <div class="section-head">
-          <span class="section-title">觉醒天赋</span>
-          <span class="section-sub">初始随机抽取 3 项天赋</span>
+          <span class="section-title">当前生效天赋（原本天赋）</span>
+          <span class="section-sub">本局永久携带的 3 项天赋</span>
         </div>
         <div class="talents-grid">
           {% for talent in summary.talents %}
-          <div class="talent-pill talent-{{ talent.rarity }}">
+          <div class="talent-pill talent-g{{ talent.grade }}">
             <div class="talent-top">
               <span class="talent-name">{{ talent.name }}</span>
-              <span class="talent-rarity">{{ talent.rarity_label }}</span>
+              <span class="talent-rarity">{{ talent.grade_label }}</span>
             </div>
             <div class="talent-desc">{{ talent.description }}</div>
           </div>
@@ -506,17 +613,23 @@
 
       <div class="section">
         <div class="section-head">
-          <span class="section-title">人生属性</span>
-          <span class="section-sub">初始总点 20 · 含天赋与历程修正</span>
+          <span class="section-title">五维属性</span>
+          <span class="section-sub">初始四维总点 20 + 快乐 5 · 含天赋与历程修正</span>
         </div>
         <div class="stats-grid">
           {% for stat in stat_rows %}
-          <div class="stat-item">
+          <div class="stat-item{% if loop.last and loop.length % 2 == 1 %} stat-full{% endif %}">
             <div class="stat-top">
-              <span class="stat-label">{{ stat.label }}</span>
-              <span class="stat-nums">
-                {{ stat.final }}
-                <span class="stat-base">（初始 {{ stat.base }}）</span>
+              <span class="stat-left">
+                <span class="stat-label">{{ stat.label }}</span>
+                <span class="stat-code">{{ stat.key }}</span>
+              </span>
+              <span class="stat-right">
+                <span class="stat-nums">
+                  {{ stat.final }}
+                  <span class="stat-base">（初 {{ stat.base }}）</span>
+                </span>
+                <span class="judge-pill g{{ stat.grade }}">{{ stat.judge }}</span>
               </span>
             </div>
             <div class="bar-track">
@@ -527,27 +640,78 @@
         </div>
       </div>
 
+      {% if summary.achievements %}
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">解锁成就</span>
+          <span class="section-sub">本局达成 {{ summary.total_achievements }} 项{% if summary.total_achievements > summary.achievements|length %}（精选前 {{ summary.achievements|length }} 项）{% endif %}</span>
+        </div>
+        <div class="ach-grid">
+          {% for ach in summary.achievements %}
+          <div class="ach-badge ach-g{{ ach.grade }}">
+            <div class="ach-head">
+              <span class="ach-name">{{ ach.name }}</span>
+              <span class="ach-grade">{{ ach.grade_label }}</span>
+            </div>
+            <div class="ach-desc">{{ ach.description }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
       <div class="section">
         <div class="section-head">
           <span class="section-title">人生轨迹</span>
-          <span class="section-sub">精选 {{ summary.events|length }} 项关键节点</span>
+          <span class="section-sub">历经 {{ summary.total_events_count }} 次事件 · 精选 {{ summary.events|length }} 项关键节点</span>
         </div>
         <div class="timeline">
           {% for ev in summary.events %}
-          <div class="tl-row ev-{{ ev.rarity }}">
+          <div class="tl-row ev-{{ ev.style }}">
             <span class="age-pill">{{ ev.age }}岁</span>
             <div class="ev-body">
-              {% if ev.tag_label %}<span class="ev-tag">{{ ev.tag_label }}</span>{% endif %}{{ ev.text }}
+              {% if ev.tag %}<span class="ev-tag">{{ ev.tag }}</span>{% endif %}{{ ev.text }}
             </div>
           </div>
           {% endfor %}
         </div>
       </div>
 
+      {% if talent_pool %}
+      <div class="section pool-section">
+        <div class="section-head">
+          <span class="section-title">下世天赋 6 选 3（今日新天赋 {{ daily_roll_count }}/{{ daily_roll_limit }}）</span>
+          <span class="unlock-pill">{{ rank_unlock_hint }}</span>
+        </div>
+        <div class="pool-grid">
+          {% for item in talent_pool %}
+          <div class="pool-card talent-g{{ item.grade }} {{ 'is-current' if item.is_current else 'is-new' }}">
+            <span class="pool-idx">{{ loop.index }}</span>
+            <div class="pool-body">
+              <div class="pool-top">
+                <span class="pool-name-wrap">
+                  <span class="origin-badge {{ 'origin-cur' if item.is_current else 'origin-new' }}">{{ "原" if item.is_current else "新" }}</span>
+                  <span class="pool-name">{{ item.name }}</span>
+                </span>
+                <span class="talent-rarity">{{ item.grade_label }}</span>
+              </div>
+              <div class="pool-desc">{{ item.description }}</div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="pool-guide">回复本图发 3 个编号（如 1 2 5）换新天赋，不回复继续重开则沿用原本天赋</div>
+      </div>
+      {% else %}
+      <div class="pool-exhausted-section">
+        <div class="pool-exhausted-bar">今日新天赋池已用完（{{ daily_roll_limit }}/{{ daily_roll_limit }}），明日 0 点刷新 · 当前原本天赋永久保留，可继续重开</div>
+      </div>
+      {% endif %}
+
       <div class="footer">
         <div class="epitaph-box">「{{ summary.epitaph }}」</div>
         <div class="footer-bar">
-          <span class="score-badge">综合评分 {{ summary.score }} 分 · 幸运 {{ summary.final_stats.luck }}</span>
+          <span class="score-badge">总评 {{ summary.sum_judge }} · {{ summary.sum_score }} 分</span>
           <span class="hint-text">发送「人生重开 颜 智 体 家」(总和20) 可自定义属性</span>
         </div>
       </div>

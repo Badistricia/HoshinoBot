@@ -5,13 +5,12 @@ from __future__ import annotations
 import random
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from hoshino.util.browser import new_context
 
-from . import data
 from .engine import LifeSummary
 
 MODULE_DIR = Path(__file__).resolve().parent
@@ -28,31 +27,33 @@ _jinja_env = Environment(
 )
 
 
-def _build_stat_rows(summary: LifeSummary) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
-    for key, label in data.STAT_NAMES:
-        base_val = summary.base_stats.get(key, 0)
-        final_val = summary.final_stats.get(key, 0)
-        pct = min(100, max(4 if final_val > 0 else 0, round(final_val / 15 * 100)))
-        rows.append(
-            {
-                "key": key,
-                "label": label,
-                "base": base_val,
-                "final": final_val,
-                "pct": pct,
-            }
-        )
-    return rows
+def _rank_unlock_hint(rank: str) -> str:
+    r = str(rank).upper()
+    if r in ("S", "SSR"):
+        return "已解锁传说天赋！"
+    if r in ("B", "A"):
+        return "已解锁史诗 · 达 S 级解锁传说"
+    return "达 B 级解锁史诗 · 达 S 级解锁传说"
 
 
-async def render_remake_card(summary: LifeSummary) -> Path:
+async def render_remake_card(
+    summary: LifeSummary,
+    talent_pool: Optional[List[Dict[str, Any]]] = None,
+    daily_roll_count: int = 0,
+    daily_roll_limit: int = 5,
+    tms: int = 1,
+) -> Path:
     """Render a LifeSummary into a 740px 2x Retina JPEG 90 archive card."""
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     template = _jinja_env.get_template("remake_card.html")
     html_content = template.render(
         summary=summary,
-        stat_rows=_build_stat_rows(summary),
+        stat_rows=summary.stat_rows,
+        talent_pool=talent_pool,
+        daily_roll_count=daily_roll_count,
+        daily_roll_limit=daily_roll_limit,
+        tms=max(1, int(tms)),
+        rank_unlock_hint=_rank_unlock_hint(summary.rank),
     )
 
     out_path = TEMP_DIR / f"remake_{int(time.time() * 1000)}_{random.randint(100, 999)}.jpg"

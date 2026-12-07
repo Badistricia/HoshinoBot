@@ -1,12 +1,18 @@
 """SQLite WAL store for HoshinoBot group quotes (入典语录库)."""
 from __future__ import annotations
 
+import json
+import logging
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DB_PATH = Path(__file__).resolve().parent / "data" / "quotes.db"
+logger = logging.getLogger("quotes.store")
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+DB_PATH = DATA_DIR / "quotes.db"
+_IMAGE_SEARCH_KEYWORDS = {"图片", "[图片]", "图"}
 
 
 def _connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
@@ -19,8 +25,26 @@ def _connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
     return conn
 
 
+def _parse_images_json(raw: Any) -> List[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [item.strip() for item in parsed if isinstance(item, str) and item.strip()]
+
+
+def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    data["images"] = _parse_images_json(data.get("images_json"))
+    return data
+
+
 def init_db(db_path: Optional[Path] = None) -> None:
-    """Create the quotes table and index if they do not exist."""
+    """Create the quotes table and index if they do not exist, and run idempotent migrations."""
     with _connect(db_path) as conn:
         conn.execute(
             """
@@ -31,10 +55,19 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 author_name TEXT NOT NULL,
                 content TEXT NOT NULL,
                 saver_id INTEGER NOT NULL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                images_json TEXT NOT NULL DEFAULT '[]'
             )
             """
         )
+        columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(quotes)").fetchall()
+        }
+        if "images_json" not in columns:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'"
+            )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_quotes_group_author ON quotes(group_id, author_id)"
         )
@@ -48,18 +81,35 @@ def add_quote(
     saver_id: int,
     created_at: Optional[int] = None,
     db_path: Optional[Path] = None,
+    images: Optional[List[str]] = None,
 ) -> int:
     """Insert a new quote and return its auto-incremented ID."""
     ts = int(created_at if created_at is not None else time.time())
     clean_name = (author_name or str(author_id)).strip()[:64]
-    clean_content = content.strip()
+    clean_content = (content or "").strip()
+    clean_images = [
+        item.strip()
+        for item in (images or [])
+        if isinstance(item, str) and item.strip()
+    ]
+    images_json = json.dumps(clean_images, ensure_ascii=False)
     with _connect(db_path) as conn:
         cur = conn.execute(
             """
-            INSERT INTO quotes (group_id, author_id, author_name, content, saver_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO quotes (
+                group_id, author_id, author_name, content, saver_id, created_at, images_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (int(group_id), int(author_id), clean_name, clean_content, int(saver_id), ts),
+            (
+                int(group_id),
+                int(author_id),
+                clean_name,
+                clean_content,
+                int(saver_id),
+                ts,
+                images_json,
+            ),
         )
         return int(cur.lastrowid)
 
@@ -74,7 +124,7 @@ def get_random_quote(
         if author_id is not None:
             row = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, created_at
+                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
                 FROM quotes
                 WHERE group_id = ? AND author_id = ?
                 ORDER BY RANDOM()
@@ -85,7 +135,7 @@ def get_random_quote(
         else:
             row = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, created_at
+                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
                 FROM quotes
                 WHERE group_id = ?
                 ORDER BY RANDOM()
@@ -93,7 +143,7 @@ def get_random_quote(
                 """,
                 (int(group_id),),
             ).fetchone()
-    return dict(row) if row is not None else None
+    return _row_to_dict(row) if row is not None else None
 
 
 def get_quote_by_id(
@@ -105,13 +155,13 @@ def get_quote_by_id(
     with _connect(db_path) as conn:
         row = conn.execute(
             """
-            SELECT id, group_id, author_id, author_name, content, saver_id, created_at
+            SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
             FROM quotes
             WHERE group_id = ? AND id = ?
             """,
             (int(group_id), int(qid)),
         ).fetchone()
-    return dict(row) if row is not None else None
+    return _row_to_dict(row) if row is not None else None
 
 
 def _escape_like(text: str) -> str:
@@ -124,35 +174,88 @@ def search_quotes(
     limit: int = 10,
     db_path: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
-    """Search quotes in a group by content or author_name."""
+    """Search quotes in a group by content, author_name, or image keywords."""
     kw = (keyword or "").strip()
     if not kw:
         return []
     pattern = f"%{_escape_like(kw)}%"
+    match_images = kw in _IMAGE_SEARCH_KEYWORDS
     with _connect(db_path) as conn:
-        rows = conn.execute(
-            """
-            SELECT id, group_id, author_id, author_name, content, saver_id, created_at
-            FROM quotes
-            WHERE group_id = ?
-              AND (content LIKE ? ESCAPE '\\' OR author_name LIKE ? ESCAPE '\\')
-            ORDER BY id DESC
-            LIMIT ?
-            """,
-            (int(group_id), pattern, pattern, int(limit)),
-        ).fetchall()
-    return [dict(r) for r in rows]
+        if match_images:
+            rows = conn.execute(
+                """
+                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+                FROM quotes
+                WHERE group_id = ?
+                  AND (
+                      content LIKE ? ESCAPE '\\'
+                      OR author_name LIKE ? ESCAPE '\\'
+                      OR images_json != '[]'
+                  )
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (int(group_id), pattern, pattern, int(limit)),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT id, group_id, author_id, author_name, content, saver_id, created_at, images_json
+                FROM quotes
+                WHERE group_id = ?
+                  AND (content LIKE ? ESCAPE '\\' OR author_name LIKE ? ESCAPE '\\')
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (int(group_id), pattern, pattern, int(limit)),
+            ).fetchall()
+    return [_row_to_dict(r) for r in rows]
+
+
+def _cleanup_image_files(images: List[str], data_dir: Optional[Path] = None) -> None:
+    if not images:
+        return
+    base_data_dir = (data_dir or DATA_DIR).resolve()
+    images_root = (base_data_dir / "images").resolve()
+    for rel_path in images:
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            continue
+        rel = Path(rel_path.strip())
+        if rel.is_absolute():
+            logger.warning("Refusing to delete absolute image path: %s", rel_path)
+            continue
+        try:
+            candidate = (base_data_dir / rel).resolve()
+            if not candidate.is_relative_to(images_root) or candidate == images_root:
+                logger.warning("Refusing to delete path outside data/images/: %s", rel_path)
+                continue
+            if candidate.is_file():
+                candidate.unlink(missing_ok=True)
+        except Exception as exc:
+            logger.warning("Failed to remove quote image %s: %s", rel_path, exc)
 
 
 def delete_quote(
     group_id: int,
     qid: int,
     db_path: Optional[Path] = None,
+    data_dir: Optional[Path] = None,
 ) -> bool:
-    """Delete a quote by group_id and ID; return True if a row was deleted."""
+    """Delete a quote by group_id and ID, and clean up its local image files."""
     with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT images_json FROM quotes WHERE group_id = ? AND id = ?",
+            (int(group_id), int(qid)),
+        ).fetchone()
+        if row is None:
+            return False
+        images = _parse_images_json(row["images_json"])
         cur = conn.execute(
             "DELETE FROM quotes WHERE group_id = ? AND id = ?",
             (int(group_id), int(qid)),
         )
-        return cur.rowcount > 0
+        deleted = cur.rowcount > 0
+
+    if deleted and images:
+        _cleanup_image_files(images, data_dir=data_dir)
+    return deleted

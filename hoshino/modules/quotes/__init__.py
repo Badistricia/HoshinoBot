@@ -1,12 +1,17 @@
 """HoshinoBot plugin: 群聊语录库 / 入典卡片 (quotes)."""
 from __future__ import annotations
 
+import asyncio
 import html
 import re
+import uuid
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+import httpx
 from nonebot.command import SwitchException
+from PIL import Image, ImageOps
 
 from hoshino import Service, priv
 from hoshino.typing import CQEvent, Message, MessageSegment
@@ -15,10 +20,10 @@ from . import renderer, store
 
 sv_help = """
 群聊语录库 / 入典卡片：
-- 回复某条群聊消息并发送「入典 / 记录语录 / 记语录 / 入库」收录为语录卡片
+- 回复某条群聊消息（文字、图片或图文）并发送「入典 / 记录语录 / 记语录 / 入库」收录为语录卡片
 - [语录 / 来句语录 / 随机语录] 随机抽取本群一条语录
 - [语录 @某人] 随机抽取该群友的一条语录
-- [查语录 关键词 / 搜索语录 关键词] 搜索群内语录（最多显示 10 条）
+- [查语录 关键词 / 搜索语录 关键词] 搜索群内语录（支持搜「图片」，最多显示 10 条）
 - [看语录 编号] 生成并查看指定编号语录卡片
 - [删语录 编号 / 删除语录 编号] 删除指定编号语录（管理员或原收录者）
 """.strip()
@@ -30,6 +35,13 @@ store.init_db()
 _SAVE_TRIGGERS = ("入典", "记录语录", "记语录", "入库")
 _REPLY_RE = re.compile(r"\[CQ:reply,id=(-?\d+)[^\]]*\]")
 _CQ_RE = re.compile(r"\[CQ:[^\]]+\]")
+_CQ_MEDIA_RE = re.compile(r"\[CQ:(image|mface),([^\]]+)\]")
+_CQ_PARAM_RE = re.compile(r"([a-zA-Z0-9_]+)=([^,\]]*)")
+
+MAX_IMAGES_PER_QUOTE = 3
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_GIF_BYTES = 6 * 1024 * 1024
+MAX_IMAGE_DIM = 1280
 
 
 def _extract_reply_id(ev: CQEvent) -> Optional[int]:
@@ -48,22 +60,167 @@ def _extract_reply_id(ev: CQEvent) -> Optional[int]:
     return None
 
 
-def _extract_plain_text_from_msg_info(msg_info: Dict[str, Any]) -> str:
+def _is_http_url(val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    lowered = val.strip().lower()
+    return lowered.startswith("http://") or lowered.startswith("https://")
+
+
+def _append_unique_url(urls: List[str], seen: set[str], raw_url: Any) -> None:
+    if len(urls) >= MAX_IMAGES_PER_QUOTE or not isinstance(raw_url, str):
+        return
+    cleaned = html.unescape(raw_url).strip()
+    if not _is_http_url(cleaned) or cleaned in seen:
+        return
+    seen.add(cleaned)
+    urls.append(cleaned)
+
+
+def _extract_content_and_images_from_msg_info(
+    msg_info: Dict[str, Any],
+) -> Tuple[str, List[str]]:
+    """Extract cleaned plain text and up to 3 deduplicated image URLs from OneBot11 get_msg info."""
     raw_msg = msg_info.get("message")
+    image_urls: List[str] = []
+    seen_urls: set[str] = set()
+
     if isinstance(raw_msg, list):
-        parts = [
-            str(seg.get("data", {}).get("text", ""))
-            for seg in raw_msg
-            if isinstance(seg, dict) and seg.get("type") == "text"
-        ]
-        text = "".join(parts)
+        text_parts: List[str] = []
+        for seg in raw_msg:
+            if not isinstance(seg, dict):
+                continue
+            seg_type = seg.get("type")
+            data = seg.get("data") or {}
+            if not isinstance(data, dict):
+                continue
+            if seg_type == "text":
+                text_parts.append(str(data.get("text", "")))
+            elif seg_type == "image":
+                url = data.get("url")
+                if _is_http_url(url):
+                    _append_unique_url(image_urls, seen_urls, url)
+                elif _is_http_url(data.get("file")):
+                    _append_unique_url(image_urls, seen_urls, data.get("file"))
+            elif seg_type == "mface":
+                url = data.get("url")
+                if _is_http_url(url):
+                    _append_unique_url(image_urls, seen_urls, url)
+        text = "".join(text_parts)
     else:
-        text = str(msg_info.get("raw_message") or raw_msg or "")
-        text = _CQ_RE.sub("", text)
+        raw_str = str(msg_info.get("raw_message") or raw_msg or "")
+        for match in _CQ_MEDIA_RE.finditer(raw_str):
+            seg_type = match.group(1)
+            params_str = match.group(2)
+            params = {k: html.unescape(v).strip() for k, v in _CQ_PARAM_RE.findall(params_str)}
+            if seg_type == "image":
+                if _is_http_url(params.get("url")):
+                    _append_unique_url(image_urls, seen_urls, params.get("url"))
+                elif _is_http_url(params.get("file")):
+                    _append_unique_url(image_urls, seen_urls, params.get("file"))
+            elif seg_type == "mface":
+                if _is_http_url(params.get("url")):
+                    _append_unique_url(image_urls, seen_urls, params.get("url"))
+        text = _CQ_RE.sub("", raw_str)
         text = html.unescape(text)
+
     text = _CQ_RE.sub("", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    return text
+    return text, image_urls
+
+
+def _process_and_save_image_bytes(
+    raw_bytes: bytes,
+    group_id: int,
+    data_dir: Optional[Path] = None,
+) -> Optional[str]:
+    """Validate and persist image bytes under data/images/<group_id>/, returning relative path."""
+    base_data_dir = data_dir or store.DATA_DIR
+    group_dir = base_data_dir / "images" / str(int(group_id))
+    group_dir.mkdir(parents=True, exist_ok=True)
+
+    with Image.open(BytesIO(raw_bytes)) as img:
+        is_animated_gif = img.format == "GIF" and getattr(img, "n_frames", 1) > 1
+        if is_animated_gif and len(raw_bytes) <= MAX_GIF_BYTES:
+            img.load()
+            filename = f"{uuid.uuid4().hex}.gif"
+            target = group_dir / filename
+            target.write_bytes(raw_bytes)
+            return f"images/{int(group_id)}/{filename}"
+
+        if img.format == "GIF":
+            img.seek(0)
+            frame = img.copy()
+        else:
+            frame = ImageOps.exif_transpose(img)
+
+        has_alpha = frame.mode in ("RGBA", "LA") or ("transparency" in frame.info)
+        target_mode = "RGBA" if has_alpha else "RGB"
+        if frame.mode != target_mode:
+            frame = frame.convert(target_mode)
+
+        if max(frame.size) > MAX_IMAGE_DIM:
+            frame.thumbnail((MAX_IMAGE_DIM, MAX_IMAGE_DIM), Image.Resampling.LANCZOS)
+
+        filename = f"{uuid.uuid4().hex}.webp"
+        target = group_dir / filename
+        frame.save(str(target), format="WEBP", quality=86, method=4)
+        return f"images/{int(group_id)}/{filename}"
+
+
+async def _download_and_save_images(
+    group_id: int,
+    urls: List[str],
+    data_dir: Optional[Path] = None,
+) -> List[str]:
+    """Download up to 3 image URLs (<=8MB each), validate via Pillow, and save locally."""
+    saved_paths: List[str] = []
+    if not urls:
+        return saved_paths
+
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        for url in urls[:MAX_IMAGES_PER_QUOTE]:
+            try:
+                async with client.stream("GET", url) as resp:
+                    if resp.status_code != 200:
+                        sv.logger.warning(
+                            "Quote image download HTTP %s for %s", resp.status_code, url
+                        )
+                        continue
+                    cl_header = resp.headers.get("content-length")
+                    if cl_header and cl_header.isdigit() and int(cl_header) > MAX_IMAGE_BYTES:
+                        sv.logger.warning(
+                            "Quote image exceeds 8MB limit (Content-Length=%s): %s",
+                            cl_header,
+                            url,
+                        )
+                        continue
+                    chunks: List[bytes] = []
+                    total = 0
+                    too_large = False
+                    async for chunk in resp.aiter_bytes(65536):
+                        total += len(chunk)
+                        if total > MAX_IMAGE_BYTES:
+                            too_large = True
+                            break
+                        chunks.append(chunk)
+                    if too_large or total == 0:
+                        sv.logger.warning("Quote image skipped (empty or >8MB): %s", url)
+                        continue
+                    raw_bytes = b"".join(chunks)
+
+                rel_path = await asyncio.to_thread(
+                    _process_and_save_image_bytes,
+                    raw_bytes,
+                    group_id,
+                    data_dir,
+                )
+                if rel_path:
+                    saved_paths.append(rel_path)
+            except Exception as exc:
+                sv.logger.warning("Failed to download/save quote image %s: %s", url, exc)
+
+    return saved_paths
 
 
 async def _send_quote_card(
@@ -80,6 +237,7 @@ async def _send_quote_card(
             author_name=quote["author_name"],
             content=quote["content"],
             created_at=quote["created_at"],
+            images=quote.get("images") or [],
         )
         msg = Message(MessageSegment.image(f"file:///{card_path}"))
         if footer_text:
@@ -110,9 +268,9 @@ async def record_quote(bot, ev: CQEvent):
         await bot.send(ev, "获取被回复消息失败，可能消息已过期或被撤回~")
         return
 
-    content = _extract_plain_text_from_msg_info(msg_info)
-    if not content:
-        await bot.send(ev, "被引用的消息没有可入典的文字内容哦~")
+    content, image_urls = _extract_content_and_images_from_msg_info(msg_info)
+    if not content and not image_urls:
+        await bot.send(ev, "被引用的消息没有可入典的文字或图片内容哦~")
         return
 
     sender = msg_info.get("sender") or {}
@@ -123,6 +281,13 @@ async def record_quote(bot, ev: CQEvent):
         await bot.send(ev, "无法识别原作者 QQ，入典失败~")
         return
 
+    saved_images: List[str] = []
+    if image_urls:
+        saved_images = await _download_and_save_images(ev.group_id, image_urls)
+        if not content and not saved_images:
+            await bot.send(ev, "图片下载失败，暂时无法入典哦~")
+            return
+
     author_name = (sender.get("card") or sender.get("nickname") or str(author_id)).strip()
     qid = store.add_quote(
         group_id=ev.group_id,
@@ -130,6 +295,7 @@ async def record_quote(bot, ev: CQEvent):
         author_name=author_name,
         content=content,
         saver_id=ev.user_id,
+        images=saved_images,
     )
     quote = store.get_quote_by_id(ev.group_id, qid)
     if quote is None:
@@ -172,6 +338,20 @@ async def random_user_quote_cmd(bot, ev: CQEvent):
     await _send_quote_card(bot, ev, quote)
 
 
+def _format_search_preview(row: Dict[str, Any]) -> str:
+    imgs = row.get("images") or []
+    text = " ".join((row.get("content") or "").split())
+    if imgs and not text:
+        return "[图片]" if len(imgs) == 1 else f"[图片x{len(imgs)}]"
+    if imgs and text:
+        if len(text) > 55:
+            text = text[:52] + "..."
+        return f"[图] {text}"
+    if len(text) > 60:
+        return text[:57] + "..."
+    return text
+
+
 @sv.on_prefix(("查语录", "搜索语录"))
 async def search_quotes_cmd(bot, ev: CQEvent):
     keyword = ev.message.extract_plain_text().strip()
@@ -184,12 +364,10 @@ async def search_quotes_cmd(bot, ev: CQEvent):
         await bot.send(ev, f"没有找到包含「{keyword}」的语录~")
         return
 
-    lines = []
-    for row in rows:
-        preview = " ".join(row["content"].split())
-        if len(preview) > 60:
-            preview = preview[:57] + "..."
-        lines.append(f"#{row['id']} {row['author_name']}: {preview}")
+    lines = [
+        f"#{row['id']} {row['author_name']}: {_format_search_preview(row)}"
+        for row in rows
+    ]
     await bot.send(ev, "\n".join(lines))
 
 

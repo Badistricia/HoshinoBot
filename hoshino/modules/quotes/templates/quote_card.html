@@ -76,6 +76,7 @@
     border: 1px solid rgba(212, 175, 55, 0.32);
   }
 
+  /* ===== Text & Mixed Top Quote Layout ===== */
   .quote-layout {
     display: flex;
     align-items: flex-start;
@@ -179,6 +180,142 @@
     color: #9ba3b4;
     font-variant-numeric: tabular-nums;
   }
+
+  /* ===== Gallery / Museum Picture Frame ===== */
+  .gallery-stage {
+    background: linear-gradient(180deg, #0e1118 0%, #0b0e14 100%);
+    border: 1px solid rgba(212, 175, 55, 0.24);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow:
+      inset 0 2px 18px rgba(0, 0, 0, 0.68),
+      0 8px 24px rgba(0, 0, 0, 0.38);
+  }
+
+  .mixed-gallery {
+    margin-top: 22px;
+  }
+
+  .gallery-single {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gallery-single .exhibit-img {
+    display: block;
+    max-width: 100%;
+    max-height: 680px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  }
+
+  .mixed-gallery .gallery-single .exhibit-img {
+    max-height: 520px;
+  }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: center;
+  }
+
+  .gallery-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    padding: 8px;
+    overflow: hidden;
+  }
+
+  .gallery-cell.span-2 {
+    grid-column: 1 / -1;
+  }
+
+  .gallery-grid .exhibit-img {
+    display: block;
+    max-width: 100%;
+    max-height: 420px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 6px;
+  }
+
+  .gallery-grid.count-3 .gallery-cell:not(.span-2) .exhibit-img {
+    max-height: 320px;
+  }
+
+  .mixed-gallery .gallery-grid .exhibit-img {
+    max-height: 360px;
+  }
+
+  .mixed-gallery .gallery-grid.count-3 .gallery-cell:not(.span-2) .exhibit-img {
+    max-height: 280px;
+  }
+
+  /* ===== Pure-Image Bottom Plaque ===== */
+  .gallery-plaque {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .plaque-author {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .avatar-ring-sm {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    padding: 2px;
+    background: linear-gradient(135deg, rgba(226, 190, 104, 0.72), rgba(212, 175, 55, 0.2));
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  }
+
+  .avatar-ring-sm .avatar-fallback {
+    font-size: 18px;
+  }
+
+  .plaque-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: #ebeef5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .plaque-meta {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #9ba3b4;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .plaque-id {
+    color: #e6c674;
+    font-weight: 700;
+  }
 </style>
 </head>
 <body>
@@ -189,6 +326,7 @@
         <div class="id-badge">#{{ quote_id }}</div>
       </div>
 
+      {% if layout_mode == "text" %}
       <div class="quote-layout">
         <div class="avatar-col">
           <div class="avatar-ring">
@@ -211,6 +349,83 @@
           </div>
         </div>
       </div>
+
+      {% elif layout_mode == "image" %}
+      <div class="gallery-stage">
+        {% if image_data_uris | length == 1 %}
+        <div class="gallery-single">
+          <img class="exhibit-img" src="{{ image_data_uris[0] }}" alt="quote image" />
+        </div>
+        {% else %}
+        <div class="gallery-grid count-{{ image_data_uris | length }}">
+          {% for uri in image_data_uris %}
+          <div class="gallery-cell {% if image_data_uris | length == 3 and loop.first %}span-2{% endif %}">
+            <img class="exhibit-img" src="{{ uri }}" alt="quote image {{ loop.index }}" />
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="gallery-plaque">
+        <div class="plaque-author">
+          <div class="avatar-ring-sm">
+            {% if avatar_data_uri %}
+            <img class="avatar-img" src="{{ avatar_data_uri }}" alt="avatar" />
+            {% else %}
+            <div class="avatar-fallback">{{ author_initial }}</div>
+            {% endif %}
+          </div>
+          <div class="plaque-name">{{ author_name }}</div>
+        </div>
+        <div class="plaque-meta">
+          <span class="plaque-id">#{{ quote_id }}</span>
+          <span class="sig-dot">·</span>
+          <span class="sig-date">{{ date_str }}</span>
+        </div>
+      </div>
+
+      {% else %}
+      <div class="quote-layout">
+        <div class="avatar-col">
+          <div class="avatar-ring">
+            {% if avatar_data_uri %}
+            <img class="avatar-img" src="{{ avatar_data_uri }}" alt="avatar" />
+            {% else %}
+            <div class="avatar-fallback">{{ author_initial }}</div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="quote-col">
+          <div class="quote-mark">“</div>
+          <div class="quote-body">{{ content }}</div>
+        </div>
+      </div>
+
+      <div class="gallery-stage mixed-gallery">
+        {% if image_data_uris | length == 1 %}
+        <div class="gallery-single">
+          <img class="exhibit-img" src="{{ image_data_uris[0] }}" alt="quote image" />
+        </div>
+        {% else %}
+        <div class="gallery-grid count-{{ image_data_uris | length }}">
+          {% for uri in image_data_uris %}
+          <div class="gallery-cell {% if image_data_uris | length == 3 and loop.first %}span-2{% endif %}">
+            <img class="exhibit-img" src="{{ uri }}" alt="quote image {{ loop.index }}" />
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="quote-footer">
+        <span class="sig-dash">——</span>
+        <span class="sig-author">{{ author_name }}</span>
+        <span class="sig-dot">·</span>
+        <span class="sig-date">{{ date_str }}</span>
+      </div>
+      {% endif %}
     </div>
   </div>
 </body>
