@@ -75,6 +75,7 @@ MODULES_ON = {
     'weather',
     'remake',
     'music',
+    'mimic',
     # 'aichat',
     # 'chatsentinel',
     # 'todo_list'

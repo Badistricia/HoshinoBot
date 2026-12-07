@@ -155,3 +155,4 @@ hoshino/modules/remake/temp/
 hoshino/modules/remake/data/*.db
 hoshino/modules/remake/data/*.db-wal
 hoshino/modules/remake/data/*.db-shm
+hoshino/modules/mimic/data/
