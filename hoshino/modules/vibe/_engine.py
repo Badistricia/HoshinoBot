@@ -12,6 +12,8 @@ from ._config import (
     COMMAND_KEYWORD_RE,
     COMMAND_PREFIX_RE,
     CQ_CODE_RE,
+    CQ_SEGMENT_RE,
+    CQ_VOLATILE_PARAMS,
     DAILY_EMOJI_LIMIT,
     DAILY_SPEAK_LIMIT,
     DEFAULT_EMOJI_POOL,
@@ -32,6 +34,9 @@ from ._config import (
     QUOTE_PROB,
     QUOTE_RECENT_MEMORY_SIZE,
     QUOTE_SAMPLE_USERS,
+    REPEAT_MAX_PROB,
+    REPEAT_MIN_STREAK,
+    REPEAT_STREAK_PROBS,
     SPEAK_COOLDOWN_SECONDS,
     URL_RE,
 )
@@ -41,6 +46,45 @@ CN_TZ = timezone(timedelta(hours=8))
 
 def _today_key(now: float) -> str:
     return datetime.fromtimestamp(now, tz=CN_TZ).strftime("%Y-%m-%d")
+
+
+def _normalize_cq_segment(match: Any) -> str:
+    cq_type = match.group(1).lower()
+    raw_params = match.group(2)
+    if not raw_params:
+        return f"[CQ:{cq_type}]"
+
+    kept: List[str] = []
+    for item in raw_params.split(","):
+        if "=" in item:
+            key, _, val = item.partition("=")
+            if key.strip().lower() in CQ_VOLATILE_PARAMS:
+                continue
+            kept.append(f"{key.strip()}={val}")
+        elif item:
+            kept.append(item)
+
+    if not kept:
+        return f"[CQ:{cq_type}]"
+    return f"[CQ:{cq_type},{','.join(kept)}]"
+
+
+def normalize_repeat_fingerprint(raw: str) -> str:
+    """Build a stable message fingerprint for streak repeat (supports text, images, faces)."""
+    if not raw or not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    if not text:
+        return ""
+    if "[CQ:" in text or "[cq:" in text:
+        text = CQ_SEGMENT_RE.sub(_normalize_cq_segment, text)
+    return text
+
+
+def _repeat_streak_prob(count: int) -> float:
+    if count < REPEAT_MIN_STREAK:
+        return 0.0
+    return REPEAT_STREAK_PROBS.get(count, REPEAT_MAX_PROB)
 
 
 def normalize_and_validate_text(
@@ -80,7 +124,7 @@ def match_emotion_emojis(text: str) -> Optional[Tuple[str, Tuple[int, ...]]]:
 class VibeDecision:
     """Mutually exclusive interaction decision for a single message."""
 
-    kind: str  # "emoji" | "echo" | "quote"
+    kind: str  # "repeat" | "emoji" | "echo" | "quote"
     text: str = ""
     emoji_id: Optional[int] = None
     reason: str = ""
@@ -91,6 +135,9 @@ class GroupVibeState:
     day_key: str = ""
     last_text: str = ""
     last_user_id: int = 0
+    repeat_fingerprint: str = ""
+    repeat_count: int = 0
+    already_repeated: bool = False
     last_emoji_ts: float = 0.0
     last_speak_ts: float = 0.0
     today_emoji_count: int = 0
@@ -136,6 +183,31 @@ class VibeEngine:
         rand = rng if rng is not None else random
         state = self._get_state(group_id, ts)
 
+        # 0. 经典 ≥3 次连续同消息跟风复读（兼容纯文本与图片/表情，按群严格隔离）
+        fingerprint = normalize_repeat_fingerprint(raw_text)
+        if not fingerprint:
+            state.repeat_fingerprint = ""
+            state.repeat_count = 0
+            state.already_repeated = False
+        elif fingerprint == state.repeat_fingerprint:
+            state.repeat_count += 1
+        else:
+            state.repeat_fingerprint = fingerprint
+            state.repeat_count = 1
+            state.already_repeated = False
+
+        if state.repeat_count >= REPEAT_MIN_STREAK and not state.already_repeated:
+            if rand.random() < _repeat_streak_prob(state.repeat_count):
+                state.already_repeated = True
+                clean_for_mem = normalize_and_validate_text(raw_text)
+                state.last_text = clean_for_mem or ""
+                state.last_user_id = int(user_id) if clean_for_mem else 0
+                return VibeDecision(
+                    kind="repeat",
+                    text=raw_text,
+                    reason=f"streak_repeat:{state.repeat_count}",
+                )
+
         text = normalize_and_validate_text(raw_text)
         if text is None:
             state.last_text = ""
@@ -161,8 +233,8 @@ class VibeEngine:
             and state.today_speak_count < DAILY_SPEAK_LIMIT
         )
 
-        # 1. 连续 2 人发同一句短句：优先小概率轻复读（人类的本质 +1）
-        if is_consecutive_repeat and speak_ready:
+        # 1. 连续 2 人发同一句短句：优先小概率轻复读（本轮已复读过则不再重复）
+        if is_consecutive_repeat and speak_ready and not state.already_repeated:
             if rand.random() < ECHO_CONSECUTIVE_PROB:
                 return VibeDecision(kind="echo", text=text, reason="consecutive_echo")
 
@@ -190,7 +262,7 @@ class VibeEngine:
         # 3. 单人轻复读 或 近 3 天群友短句插嘴（共享说话冷却与每日上限，互斥）
         if speak_ready:
             roll = rand.random()
-            if not is_consecutive_repeat:
+            if not is_consecutive_repeat and not state.already_repeated:
                 if roll < ECHO_SINGLE_PROB:
                     return VibeDecision(kind="echo", text=text, reason="single_echo")
                 if roll < ECHO_SINGLE_PROB + QUOTE_PROB:

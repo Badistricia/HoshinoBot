@@ -157,3 +157,5 @@ hoshino/modules/remake/data/*.db-wal
 hoshino/modules/remake/data/*.db-shm
 hoshino/modules/mimic/data/
 hoshino/modules/picsearch/secrets.json
+hoshino/modules/dailywife/data/
+hoshino/modules/hiumsentences/data/

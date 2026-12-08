@@ -1,60 +1,126 @@
-import requests,random,os,json
-from hoshino import Service, R
+from __future__ import annotations
+
+import json
+import os
+import random
+from collections import defaultdict, deque
+from typing import Deque, Dict, List, Optional
+
+import hoshino
+from hoshino import Service, priv
 from hoshino.typing import CQEvent
 from hoshino.util import FreqLimiter
-import hoshino
-sv = Service('hiumsentences', enable_on_default=True, visible=True,help_='''
-[网抑云时间] 来点网抑云语录
-'''.strip())
+
+from . import _curator
+
+sv = Service(
+    "hiumsentences",
+    enable_on_default=True,
+    visible=True,
+    help_=(
+        "[网抑云时间] 来点网抑云语录\n"
+        "[更新网抑云 / 刷新网抑云] 管理员手动刷新网易云热评活词库"
+    ),
+)
 
 _time_limit = 5
 _lmt = FreqLimiter(_time_limit)
 
-# def pic_gender_cqcode(dic_name):
-#     '''
-#     获得/res/img/dic_name目录下一张随机图片，返回cqcode
-#     '''
-#     pic_dir = R.img(dic_name).path
-#
-#     file_list:list = os.listdir(pic_dir)
-#     img_random = random.choice(file_list)
-#     img_path = dic_name + '/' + img_random
-#     img_cqcode = R.img(str(img_path)).cqcode
-#     return img_cqcode
+_LIVE_WEIGHT = 0.75
+_RECENT_WINDOW = 15
+_recent_sent: Dict[int, Deque[str]] = defaultdict(lambda: deque(maxlen=_RECENT_WINDOW))
 
-def get_nt_words():
-    _path = os.path.join(os.path.dirname(__file__), 'nt_words.json')
-    if os.path.exists(_path):
-        with open(_path,"r",encoding='utf-8') as dump_f:
-            try:
-                # 读取错误一般是人工改动了config并且导致json格式错误
-                words = json.load(dump_f)
-            except Exception as e:
-                hoshino.logger.error(f'读取网抑云语录时发生错误{type(e)}')
-                return None
+_NT_WORDS_PATH = os.path.join(os.path.dirname(__file__), "nt_words.json")
+_nt_words_cache: Optional[List[str]] = None
+
+
+def _load_nt_words() -> List[str]:
+    global _nt_words_cache
+    if _nt_words_cache is not None:
+        return _nt_words_cache
+    if not os.path.exists(_NT_WORDS_PATH):
+        hoshino.logger.error("目录下未找到网抑云语录 nt_words.json")
+        return []
+    try:
+        with open(_NT_WORDS_PATH, "r", encoding="utf-8") as dump_f:
+            words = json.load(dump_f)
+        items = [
+            v["text"].strip()
+            for v in words.values()
+            if isinstance(v, dict) and isinstance(v.get("text"), str) and v["text"].strip()
+        ]
+        _nt_words_cache = items
+        return items
+    except Exception as e:
+        hoshino.logger.error(f"读取网抑云语录时发生错误 {type(e)}: {e}")
+        return []
+
+
+def _pick_non_recent(pool: List[str], recent: Deque[str]) -> Optional[str]:
+    if not pool:
+        return None
+    recent_set = set(recent)
+    candidates = [s for s in pool if s not in recent_set]
+    return random.choice(candidates) if candidates else random.choice(pool)
+
+
+def get_nt_words(group_id: Optional[int] = None) -> Optional[str]:
+    live_quotes = _curator.load_live_quotes()
+    static_quotes = _load_nt_words()
+
+    if live_quotes and static_quotes:
+        primary, fallback = (
+            (live_quotes, static_quotes)
+            if random.random() < _LIVE_WEIGHT
+            else (static_quotes, live_quotes)
+        )
+    elif live_quotes:
+        primary, fallback = live_quotes, []
     else:
-        hoshino.logger.error(f'目录下未找到网抑云语录')
-    keys = list(words.keys())
-    key = random.choice(keys)
+        primary, fallback = static_quotes, []
 
-    return words[key]["text"]
+    recent = _recent_sent[int(group_id)] if group_id is not None else deque()
+    chosen = _pick_non_recent(primary, recent) or _pick_non_recent(fallback, recent)
+    if chosen and group_id is not None:
+        recent.append(chosen)
+    return chosen
 
 
-@sv.on_keyword(('上号','生而为人','生不出人','网抑云','已黑化','到点了'))
-async def net_ease_cloud_word(bot,ev:CQEvent):
+@sv.on_keyword(("上号", "生而为人", "生不出人", "网抑云", "已黑化", "到点了"))
+async def net_ease_cloud_word(bot, ev: CQEvent):
     gid = ev.group_id
     if not _lmt.check(gid):
         # 冲太多...哦不是, 抑郁太多对身体不好
         return
     _lmt.start_cd(gid)
-    # try:
-    #     sentences = pic_gender_cqcode('chat/网抑云')
-    # except Exception as e:
-    #     hoshino.logger.error(f'获取目录res/img/chat/网抑云下的图片时发生错误{type(e)}, 请检查')
-    #     sentences = ''
-    sentences = ''
-    nt_word = get_nt_words()
-    sentences += nt_word
-    await bot.send(ev, sentences)
+    nt_word = get_nt_words(group_id=gid)
+    if not nt_word:
+        return
+    await bot.send(ev, nt_word)
 
-    
+
+@sv.on_fullmatch(("更新网抑云", "刷新网抑云"))
+async def cmd_refresh_emo_quotes(bot, ev: CQEvent):
+    if not priv.check_priv(ev, priv.SUPERUSER):
+        return
+    await bot.send(ev, "正在从网易云抓取精选伤感热评，请稍候…")
+    try:
+        count = await _curator.refresh_live_quotes()
+    except Exception as exc:
+        hoshino.logger.error(f"[hiumsentences] 刷新活词库失败: {exc}")
+        await bot.send(ev, f"刷新失败：{exc}")
+        return
+
+    if count > 0:
+        await bot.send(ev, f"网抑云活词库刷新完成，共收录 {count} 条精选热评。")
+    else:
+        await bot.send(ev, "本次未能抓取到有效热评，已保留原有词库。")
+
+
+@sv.scheduled_job("cron", day_of_week="sun", hour="04", minute="00")
+async def scheduled_refresh_emo_quotes():
+    try:
+        count = await _curator.refresh_live_quotes()
+        hoshino.logger.info(f"[hiumsentences] 周日例行保鲜完成，共收录 {count} 条热评")
+    except Exception as exc:
+        hoshino.logger.warning(f"[hiumsentences] 周日例行保鲜失败: {exc}")

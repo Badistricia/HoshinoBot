@@ -30,6 +30,14 @@ ECHO_CONSECUTIVE_PROB: float = 0.20   # 连续 2 人发同一短句时的轻复�
 ECHO_SINGLE_PROB: float = 0.018       # 单人发短句时的轻复读概率
 QUOTE_PROB: float = 0.015             # 近 3 天群友短句插嘴概率
 
+# 经典 ≥3 次连续同消息跟风复读（原 random_repeater）递进概率
+REPEAT_MIN_STREAK: int = 3
+REPEAT_STREAK_PROBS: Dict[int, float] = {
+    3: 0.35,
+    4: 0.60,
+}
+REPEAT_MAX_PROB: float = 0.85         # 5 次及以上跟风复读概率
+
 # 精选 QQ 表情 ID 说明（供 NapCat set_msg_emoji_like 使用）
 EMOJI_CATALOG: Dict[int, str] = {
     16: "酷",
@@ -76,6 +84,8 @@ EMOTION_EMOJI_RULES: List[Tuple[str, re.Pattern[str], Tuple[int, ...]]] = [
 
 # 消息清洗与排除规则
 CQ_CODE_RE = re.compile(r"\[CQ:", re.IGNORECASE)
+CQ_SEGMENT_RE = re.compile(r"\[CQ:([a-zA-Z0-9_-]+)(?:,([^\]]*))?\]")
+CQ_VOLATILE_PARAMS = frozenset({"url", "file_size", "rkey"})
 URL_RE = re.compile(r"https?://", re.IGNORECASE)
 PURE_DIGIT_OR_SYMBOL_RE = re.compile(r"^[\d\W_]+$")
 COMMAND_PREFIX_RE = re.compile(r"^[/!！.#。\\]")

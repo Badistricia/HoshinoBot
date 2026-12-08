@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import asyncio
+import random
 
-from hoshino import Service
+from nonebot import on_command
+
+from hoshino import R, Service, priv, util
 from hoshino.typing import CQEvent
 
 from ._engine import VibeEngine, pick_recent_quote
 
 SV_HELP = """[群聊微互动 vibe]
 克制、不刷屏的轻量群聊互动：
+- 同群连续 ≥3 次相同消息时概率跟风复读（支持文字/图片/表情）
 - 偶尔给群友消息贴个 QQ 表情回应
 - 偶尔轻复读（连续 2 人发同一短句时略提高概率）
 - 偶尔自然插一句近 3 天群友说过的有趣短句
@@ -61,6 +65,13 @@ async def on_group_vibe(bot, ev: CQEvent):
     if decision is None:
         return
 
+    if decision.kind == "repeat":
+        try:
+            await bot.send(ev, util.filt_message(ev.message))
+        except Exception as exc:
+            sv.logger.debug(f"[vibe] repeat send failed (gid={ev.group_id}): {exc}")
+        return
+
     if decision.kind == "emoji" and decision.emoji_id is not None:
         success = False
         try:
@@ -108,3 +119,68 @@ async def on_group_vibe(bot, ev: CQEvent):
             _engine.mark_speak_sent(ev.group_id, quote_text=quote)
         except Exception as exc:
             sv.logger.debug(f"[vibe] quote send failed (gid={ev.group_id}): {exc}")
+
+
+# ============================================ #
+# 默认开启的轻量日常互动（原 groupmaster/chat.py）
+# ============================================ #
+
+ZAI_REPLY_LIST = (
+    "不在哦",
+    "はい！私はいつも貴方の側にいますよ！",
+    "说了不在！",
+    "我要去洗澡了，晚安！",
+    "干嘛呀？",
+)
+
+WAIFU_REPLY_LIST = (
+    "哈？谁是你老婆啊，才、才没有答应你呢！",
+    "别乱叫啦笨蛋！……不过看在你的份上就勉强回你一下喵~",
+    "哼，嘴上说着老婆，其实心里在想别的猫娘吧？",
+    "叫那么大声干嘛啦，耳朵都要红了……笨蛋！",
+    "才不是你老婆呢！……最多只能给你摸一下头啦。",
+    "一天到晚就知道喊老婆，快去好好干活啦喵！",
+)
+
+
+@on_command(
+    "zai?",
+    aliases=("在?", "在？", "在吗", "在么？", "在嘛", "在嘛？"),
+    only_to_me=True,
+)
+async def say_hello(session):
+    await session.send(random.choice(ZAI_REPLY_LIST))
+
+
+sv_chat = Service("vibe-chat", enable_on_default=True, visible=False)
+
+
+@sv_chat.on_fullmatch(("老婆", "waifu", "laopo"), only_to_me=True)
+async def chat_waifu(bot, ev: CQEvent):
+    if priv.check_priv(ev, priv.SUPERUSER):
+        await bot.send(ev, "mua~")
+    else:
+        await bot.send(ev, random.choice(WAIFU_REPLY_LIST))
+
+
+@sv_chat.on_fullmatch("mua", only_to_me=True)
+async def chat_mua(bot, ev: CQEvent):
+    await bot.send(ev, "笨蛋~", at_sender=True)
+
+
+@sv_chat.on_fullmatch("我好了")
+async def chat_nihaole(bot, ev: CQEvent):
+    await bot.send(ev, "不许好，憋回去！")
+    await util.silence(ev, 30)
+
+
+@sv_chat.on_keyword(("确实", "有一说一", "u1s1", "yysy"))
+async def chat_queshi(bot, ev: CQEvent):
+    if random.random() < 0.05:
+        await bot.send(ev, R.img("确实.jpg").cqcode)
+
+
+@sv_chat.on_keyword(("内鬼",))
+async def chat_neigui(bot, ev: CQEvent):
+    if random.random() < 0.10:
+        await bot.send(ev, R.img("内鬼.png").cqcode)
