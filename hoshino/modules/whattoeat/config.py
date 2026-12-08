@@ -214,6 +214,32 @@ MEAL_META: Dict[str, Dict[str, str]] = {
         "text_sub": "#7B6D5B",
         "dark": "false",
     },
+    "three_meals": {
+        "name": "一日三餐",
+        "badge": "🍽️ 今日一日三餐菜单",
+        "multi_title": "今日三餐全包 · 早中晚菜单",
+        "accent": "#D96B27",
+        "accent_soft": "#FFF1E3",
+        "accent_text": "#A44710",
+        "canvas_bg": "#FAF3EB",
+        "card_bg": "#FFFDFB",
+        "text_main": "#261B15",
+        "text_sub": "#7C6658",
+        "dark": "false",
+    },
+    "drink": {
+        "name": "饮品",
+        "badge": "🧋 今日续命饮品",
+        "multi_title": "今日喝什么 · 饮品盲盒",
+        "accent": "#B86B4B",
+        "accent_soft": "#FDF1EB",
+        "accent_text": "#8F462A",
+        "canvas_bg": "#F9F2EE",
+        "card_bg": "#FFFEFC",
+        "text_main": "#2A1E19",
+        "text_sub": "#806960",
+        "dark": "false",
+    },
 }
 
 # 凯留（Karyl）美食家短评池
@@ -258,7 +284,105 @@ KARYL_REMARKS: Dict[str, List[str]] = {
         "每一道看起来都超诱人……选好编号就赶紧出发干饭吧！",
         "别再问吃什么啦，今天的菜单已经摆在你面前了哦~",
     ],
+    "three_meals": [
+        "早中晚三顿我都替你安排好啦，今天也要按时好好干饭喵~",
+        "一日三餐全包！照着这份菜单吃，绝对不纠结也不踩雷~",
+        "从早上的元气到晚上的治愈，今天的胃就交给我来守护吧！",
+        "不用再翻外卖软件啦，早中晚三道精选已经端上桌咯喵~",
+    ],
+    "drink": [
+        "来杯冰冰凉凉的续命水，瞬间满血复活喵~",
+        "今天也要记得吨吨吨补充快乐水哦！",
+        "喝完这杯就继续加油吧，糖分就是正义~",
+        "这杯喝起来绝对超解渴，快去安排上吧喵~",
+    ],
 }
+
+# ===================== 精选饮品池 & 口味点单规则 =====================
+CURATED_DRINKS: List[Tuple[str, str, str]] = [
+    ("手打柠檬茶", "清爽解腻", "🧋"),
+    ("生椰拿铁", "醇香续命", "☕"),
+    ("珍珠奶茶", "快乐源泉", "🧋"),
+    ("杨枝甘露", "果香满杯", "🥭"),
+    ("多肉葡萄", "清甜多汁", "🍇"),
+    ("芋泥波波奶茶", "绵密香甜", "🧋"),
+    ("满杯百香果", "酸甜维C", "🍹"),
+    ("冰美式", "打工续命", "☕"),
+    ("抹茶拿铁", "微苦回甘", "🍵"),
+    ("芝士莓莓", "奶盖浓郁", "🍓"),
+]
+
+FLAVOR_RULES: Dict[str, Dict[str, object]] = {
+    "spicy": {
+        "name": "嗜辣精选",
+        "badge": "🌶️ 嗜辣星人推荐",
+        "multi_title": "无辣不欢 · 香辣盲盒",
+        "keywords": (
+            "辣", "麻", "剁椒", "泡椒", "毛血旺", "水煮", "口水",
+            "椒麻", "螺蛳粉", "川", "钵钵鸡", "重庆", "鸭脖",
+        ),
+    },
+    "light": {
+        "name": "清淡暖胃",
+        "badge": "🥗 清淡养生推荐",
+        "multi_title": "清淡暖胃 · 轻食盲盒",
+        "keywords": (
+            "清", "蒸", "白灼", "粥", "汤", "豆花", "沙拉",
+            "椰子鸡", "猪肚鸡", "云吞", "三明治", "豆腐", "暖胃", "清甜",
+        ),
+    },
+    "noodle": {
+        "name": "热乎面食",
+        "badge": "🍜 嗦面星人推荐",
+        "multi_title": "快乐碳水 · 嗦面盲盒",
+        "keywords": (
+            "面", "粉", "米线", "乌冬", "河粉", "拉面", "拌面",
+            "炒面", "螺蛳粉", "热干面", "担担面", "臊子面",
+        ),
+    },
+    "japanese": {
+        "name": "日式风味",
+        "badge": "🍱 日式料理推荐",
+        "multi_title": "日料精选 · 风味盲盒",
+        "keywords": (
+            "日", "寿司", "寿喜锅", "照烧", "咖喱", "乌冬",
+            "章鱼小丸子", "刺身", "鳗", "天妇罗", "滑蛋",
+        ),
+    },
+    "hotpot": {
+        "name": "火锅煲类",
+        "badge": "🍲 火锅煲类推荐",
+        "multi_title": "热辣涮锅 · 聚餐盲盒",
+        "keywords": (
+            "火锅", "寿喜锅", "部队锅", "猪肚鸡", "椰子鸡",
+            "麻辣烫", "香锅", "干锅", "煲", "涮", "牛腩煲",
+        ),
+    },
+    "sweet": {
+        "name": "甜品治愈",
+        "badge": "🍰 甜品治愈推荐",
+        "multi_title": "糖分补给 · 甜品盲盒",
+        "keywords": (
+            "甜", "糖", "冰粉", "芋圆", "甘露", "布丁", "蛋挞",
+            "吐司", "鸡蛋仔", "蛋糕", "奶茶", "酥", "糕", "流沙", "木瓜", "芝士",
+        ),
+    },
+    "drink": {
+        "name": "续命饮品",
+        "badge": "🧋 今日续命饮品",
+        "multi_title": "今日喝什么 · 饮品盲盒",
+        "keywords": (
+            "茶", "奶", "咖啡", "美式", "拿铁", "可乐", "果汁",
+            "甘露", "冰粉", "芋圆", "烧仙草", "豆浆", "饮", "汽水", "柠",
+        ),
+    },
+}
+
+THREE_MEALS_SLOTS: Tuple[Tuple[str, str, str], ...] = (
+    ("breakfast", "☀️ 早餐", "早餐"),
+    ("lunch", "🌤️ 午餐", "午餐"),
+    ("dinner", "🌇 晚餐", "晚餐"),
+)
 
 # ===================== 菜名清洗与分类 =====================
 def normalize_food_name(filename: str) -> str:
@@ -532,6 +656,20 @@ def build_food_library(img_dir: str) -> Dict[str, Dict[str, dict]]:
     return by_meal
 
 
+def _materialize_dish(dish: dict, img_dir: str) -> dict:
+    imgs = dish.get("images") or []
+    img_file = random.choice(imgs) if imgs else None
+    img_path = os.path.join(img_dir, img_file) if img_file else None
+    return {
+        "name": dish["name"],
+        "image_file": img_file,
+        "image_path": img_path,
+        "tag": dish["tag"],
+        "emoji": dish["emoji"],
+        "source": dish["source"],
+    }
+
+
 def pick_dishes(
     meal_type: str,
     count: int,
@@ -558,23 +696,99 @@ def pick_dishes(
 
     k = max(1, min(count, len(candidates)))
     chosen = random.sample(candidates, k)
+    return [_materialize_dish(dish, img_dir) for dish in chosen]
 
-    results = []
-    for dish in chosen:
-        imgs = dish.get("images") or []
-        img_file = random.choice(imgs) if imgs else None
-        img_path = os.path.join(img_dir, img_file) if img_file else None
-        results.append(
-            {
-                "name": dish["name"],
-                "image_file": img_file,
-                "image_path": img_path,
-                "tag": dish["tag"],
-                "emoji": dish["emoji"],
-                "source": dish["source"],
-            }
-        )
+
+def pick_three_meals(
+    recent_names: Sequence[str],
+    img_dir: str,
+) -> List[dict]:
+    """
+    一日三餐模式：分别从 breakfast、lunch、dinner 池各抽 1 道菜，
+    尊重近期历史去重，并保证三道菜互不重名，附带餐段徽章元数据。
+    """
+    used = list(recent_names)
+    results: List[dict] = []
+    for meal_slot, meal_label, meal_short in THREE_MEALS_SLOTS:
+        picked = pick_dishes(meal_slot, 1, used, img_dir)
+        if not picked:
+            continue
+        dish = picked[0]
+        used.append(dish["name"])
+        slot_meta = MEAL_META.get(meal_slot) or MEAL_META["lunch"]
+        dish["meal_slot"] = meal_slot
+        dish["meal_label"] = meal_label
+        dish["meal_short"] = meal_short
+        dish["meal_accent"] = slot_meta["accent"]
+        results.append(dish)
     return results
+
+
+def pick_dishes_by_flavor(
+    flavor_key: str,
+    count: int,
+    recent_names: Sequence[str],
+    img_dir: str,
+) -> List[dict]:
+    """
+    按口味/品类关键词遍历全菜品池（排除 feast 池）抽菜。
+    - 针对 drink 额外融合 CURATED_DRINKS，若仍不足则回退 snack 池。
+    - 其他口味若无匹配则返回空列表，由上层优雅回退。
+    """
+    rule = FLAVOR_RULES.get(flavor_key)
+    if not rule:
+        return []
+
+    keywords = rule["keywords"]
+    lib = build_food_library(img_dir)
+    disk_groups = _LIB_CACHE.get("all_disk") or {}
+    disk_names = list(disk_groups.keys())
+
+    matched_pool: Dict[str, dict] = {}
+    for meal_key in ("breakfast", "lunch", "dinner", "snack", "supper"):
+        for dish_name, dish in (lib.get(meal_key) or {}).items():
+            if dish_name in matched_pool:
+                continue
+            haystack = f"{dish_name} {dish.get('tag', '')}"
+            if any(kw in haystack for kw in keywords):
+                matched_pool[dish_name] = dish
+
+    if flavor_key == "drink":
+        for drink_name, tag, emoji in CURATED_DRINKS:
+            if drink_name in matched_pool:
+                continue
+            matched_images: List[str] = []
+            if drink_name in disk_groups:
+                matched_images = list(disk_groups[drink_name])
+            else:
+                for dn in disk_names:
+                    if len(dn) >= 2 and (dn in drink_name or drink_name in dn) and not is_feast_dish(dn):
+                        matched_images = list(disk_groups[dn])
+                        break
+            matched_pool[drink_name] = {
+                "name": drink_name,
+                "images": matched_images,
+                "tag": tag,
+                "emoji": emoji,
+                "source": "disk" if matched_images else "curated",
+            }
+        if len(matched_pool) < count:
+            for dish_name, dish in (lib.get("snack") or {}).items():
+                matched_pool.setdefault(dish_name, dish)
+
+    if not matched_pool:
+        return []
+
+    recent_set = set(recent_names)
+    candidates = [dish for name, dish in matched_pool.items() if name not in recent_set]
+    if len(candidates) < count:
+        remaining = [dish for name, dish in matched_pool.items() if name in recent_set]
+        random.shuffle(remaining)
+        candidates.extend(remaining)
+
+    k = max(1, min(count, len(candidates)))
+    chosen = random.sample(candidates, k)
+    return [_materialize_dish(dish, img_dir) for dish in chosen]
 
 
 def get_food_list(food_type: str, img_dir: str = "/home/ubuntu/XCW/Hoshino/res/img/foods") -> List[str]:

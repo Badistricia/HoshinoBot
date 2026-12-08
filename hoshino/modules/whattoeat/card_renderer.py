@@ -58,18 +58,35 @@ def _build_html(
     meal_type: str,
     now_dt: Optional[datetime] = None,
     remark: Optional[str] = None,
+    card_mode: Optional[str] = None,
+    custom_badge: Optional[str] = None,
+    custom_title: Optional[str] = None,
 ) -> tuple[str, int]:
-    mode = "single" if len(dishes) == 1 else "multi"
+    if card_mode == "three_meals":
+        mode = "three_meals"
+    else:
+        mode = "single" if len(dishes) == 1 else "multi"
     canvas_width = SINGLE_LOGICAL_WIDTH if mode == "single" else MULTI_LOGICAL_WIDTH
     max_img_w = 1000 if mode == "single" else 560
 
-    meta = config.MEAL_META.get(meal_type) or config.MEAL_META["lunch"]
+    meta_key = "three_meals" if mode == "three_meals" else meal_type
+    meta = dict(config.MEAL_META.get(meta_key) or config.MEAL_META["lunch"])
+    if custom_badge:
+        meta["badge"] = custom_badge
+    if custom_title:
+        meta["multi_title"] = custom_title
+
     tz = ZoneInfo(config.TIMEZONE)
     dt = now_dt.astimezone(tz) if now_dt is not None else datetime.now(tz)
     time_str = f"{dt.strftime('%H:%M')} · {_WEEKDAY_CN[dt.weekday()]}"
 
     if not remark:
-        pool_key = "multi" if mode == "multi" else meal_type
+        if mode == "three_meals":
+            pool_key = "three_meals"
+        elif mode == "multi":
+            pool_key = "multi"
+        else:
+            pool_key = meal_type
         remarks = config.KARYL_REMARKS.get(pool_key) or config.KARYL_REMARKS["lunch"]
         remark = random.choice(remarks)
 
@@ -81,6 +98,9 @@ def _build_html(
                 "tag": d.get("tag") or config.get_dish_tag(d.get("name", ""), meal_type),
                 "emoji": d.get("emoji") or config.get_dish_emoji(d.get("name", ""), meal_type),
                 "image_data_uri": _encode_image_data_uri(d.get("image_path"), max_width=max_img_w),
+                "meal_label": d.get("meal_label", ""),
+                "meal_short": d.get("meal_short", ""),
+                "meal_accent": d.get("meal_accent") or meta["accent"],
             }
         )
 
@@ -135,12 +155,23 @@ async def render_food_card_bytes(
     meal_type: str,
     now_dt: Optional[datetime] = None,
     remark: Optional[str] = None,
+    card_mode: Optional[str] = None,
+    custom_badge: Optional[str] = None,
+    custom_title: Optional[str] = None,
 ) -> Optional[bytes]:
     """将菜品列表渲染为 2x Retina PNG 字节流，失败返回 None。"""
     if not PLAYWRIGHT_AVAILABLE or not dishes:
         return None
 
-    html_content, canvas_width = _build_html(dishes, meal_type, now_dt=now_dt, remark=remark)
+    html_content, canvas_width = _build_html(
+        dishes,
+        meal_type,
+        now_dt=now_dt,
+        remark=remark,
+        card_mode=card_mode,
+        custom_badge=custom_badge,
+        custom_title=custom_title,
+    )
 
     for attempt in range(2):
         try:
@@ -179,9 +210,20 @@ async def render_food_card_file(
     output_path: str,
     now_dt: Optional[datetime] = None,
     remark: Optional[str] = None,
+    card_mode: Optional[str] = None,
+    custom_badge: Optional[str] = None,
+    custom_title: Optional[str] = None,
 ) -> Optional[str]:
     """将菜品列表渲染并保存到指定 PNG 路径，成功返回路径，失败返回 None。"""
-    png_bytes = await render_food_card_bytes(dishes, meal_type, now_dt=now_dt, remark=remark)
+    png_bytes = await render_food_card_bytes(
+        dishes,
+        meal_type,
+        now_dt=now_dt,
+        remark=remark,
+        card_mode=card_mode,
+        custom_badge=custom_badge,
+        custom_title=custom_title,
+    )
     if not png_bytes:
         return None
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
