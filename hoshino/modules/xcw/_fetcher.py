@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""BWIKI voice fetcher & local cache manager for Kyoka (xcw) and Kyaru (凯留)."""
+"""BWIKI & curated tsundere scold voice fetcher/cache manager for xcw voice box."""
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +18,9 @@ logger = logging.getLogger("hoshino.modules.xcw.fetcher")
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 VOICES_DIR = DATA_DIR / "voices"
+CUSTOM_SCOLD_DIR = VOICES_DIR / "scold"
 CATALOG_PATH = DATA_DIR / "catalog.json"
+PROXY_URL = "http://127.0.0.1:7891"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -30,12 +32,25 @@ CHARA_PAGES = {
     "kyaru": "凯露",
 }
 
-_MP3_RE = re.compile(r"(https?://patchwiki\.biligame\.com/images/pcr/[^\s\"'<>]+?\.mp3)", re.IGNORECASE)
-_BOND_STAT_RE = re.compile(r"^羁绊\s*\d+\s*\|")
-_SCOLD_RE = re.compile(
-    r"(?:变态|可疑|笨蛋|别碰|别随便|搭话|吵|滚|讨厌|可恶|无路赛|哼|才不是|受击|失败|阵亡|不要|跟踪|暴露|放开|流氓|色狼)",
+# 经过人工核验的真正怼人/傲娇骂人 BWIKI 台词关键词（绝不混入温和日常）
+_STRICT_BWIKI_SCOLD_RE = re.compile(
+    r"(?:别随便.*搭话|宰、宰了你|赶紧给我忘掉|不要摸我的头|变态|不审者|无路赛)",
     re.IGNORECASE,
 )
+
+# 精选经典二次元傲娇骂人短音频（Baka / Hentai / Urusai）
+CURATED_SCOLD_CLIPS = [
+    ("scold_urusai_shana", "无路赛！（夏娜）", "https://www.myinstants.com/media/sounds/urusai.mp3"),
+    ("scold_urusai_x3", "无路赛！无路赛！无路赛！", "https://www.myinstants.com/media/sounds/urusai-x3.mp3"),
+    ("scold_baka_hentai_urusai", "Baka! Hentai! Urusai! Mo shiranai!", "https://www.myinstants.com/media/sounds/ubaka-hentai-urusai-mo-shiranai-pekora-u.mp3"),
+    ("scold_moo_urusai", "Moo! Urusai!", "https://www.myinstants.com/media/sounds/aqua-hurts-her-back-due-to-lack-of-exercise-mp3cut.mp3"),
+    ("scold_tsundere_baka", "Tsundere Baka!", "https://www.myinstants.com/media/sounds/tsundere-baka-lol.mp3"),
+    ("scold_baka_cirno", "Baka!", "https://www.myinstants.com/media/sounds/baka-cirno.mp3"),
+    ("scold_oi_oi_baka", "Oi oi baka!", "https://www.myinstants.com/media/sounds/oi-oi-baka_ZPZFcW3.mp3"),
+]
+
+_MP3_RE = re.compile(r"(https?://patchwiki\.biligame\.com/images/pcr/[^\s\"'<>]+?\.mp3)", re.IGNORECASE)
+_BOND_STAT_RE = re.compile(r"^羁绊\s*\d+\s*\|")
 _SHORT_BATTLE_LABELS = {"普攻", "受击", "阵亡", "胜利", "失败", "战斗开始", "applaud", "thanks"}
 
 
@@ -61,7 +76,6 @@ def _parse_bwiki_voices(html_text: str, chara_key: str) -> List[Dict[str, Any]]:
         cells = [c for c in cells if c and not c.startswith("http")]
         joined = " | ".join(cells)
 
-        # Skip pure bond stat rows (e.g. "羁绊2 | 魔法攻击力+15") and Cygames splash
         if not joined or _BOND_STAT_RE.match(joined) or joined in ("Cygames", "1星立绘语音文字", "3星立绘语音文字", "6星立绘语音文字"):
             continue
         if "立绘语音文字" in joined and len(joined) < 16:
@@ -69,9 +83,9 @@ def _parse_bwiki_voices(html_text: str, chara_key: str) -> List[Dict[str, Any]]:
 
         seen_urls.add(url)
         is_short_battle = joined in _SHORT_BATTLE_LABELS
-        is_scold = bool(_SCOLD_RE.search(joined))
+        is_scold = bool(_STRICT_BWIKI_SCOLD_RE.search(joined))
 
-        tags = ["all"]
+        tags = ["normal"]
         if is_scold:
             tags.append("scold")
         if is_short_battle:
@@ -116,14 +130,25 @@ async def _download_one(
             return None
 
 
+def _build_proxy_client(timeout: float = 15.0) -> httpx.AsyncClient:
+    headers = {"User-Agent": USER_AGENT}
+    try:
+        return httpx.AsyncClient(proxy=PROXY_URL, timeout=timeout, follow_redirects=True, headers=headers)
+    except TypeError:
+        return httpx.AsyncClient(proxies=PROXY_URL, timeout=timeout, follow_redirects=True, headers=headers)
+
+
 async def refresh_voice_catalog(max_per_chara: int = 35) -> Dict[str, int]:
-    """Fetch Kyoka and Kyaru voice clips from BWIKI and cache MP3s locally."""
+    """Fetch Kyoka/Kyaru voices from BWIKI and curated tsundere scold clips."""
     VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    CUSTOM_SCOLD_DIR.mkdir(parents=True, exist_ok=True)
+
     headers = {"User-Agent": USER_AGENT, "Referer": "https://wiki.biligame.com/"}
     sem = asyncio.Semaphore(6)
     all_saved: List[Dict[str, Any]] = []
-    counts: Dict[str, int] = {"kyoka": 0, "kyaru": 0}
+    counts: Dict[str, int] = {"kyoka": 0, "kyaru": 0, "scold_extra": 0}
 
+    # 1. BWIKI direct download (Kyoka & Kyaru)
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=headers) as client:
         for chara_key, page_name in CHARA_PAGES.items():
             url = f"https://wiki.biligame.com/pcr/{quote(page_name)}"
@@ -135,7 +160,6 @@ async def refresh_voice_catalog(max_per_chara: int = 35) -> Dict[str, int]:
                 continue
 
             parsed = _parse_bwiki_voices(resp.text, chara_key)
-            # Prioritize scold & daily lines first, then short battle lines
             parsed.sort(key=lambda e: (0 if "scold" in e["tags"] else (1 if "daily" in e["tags"] else 2)))
             selected = parsed[:max_per_chara]
 
@@ -143,6 +167,24 @@ async def refresh_voice_catalog(max_per_chara: int = 35) -> Dict[str, int]:
             saved = [r for r in results if r is not None]
             all_saved.extend(saved)
             counts[chara_key] = len(saved)
+
+    # 2. Curated scold clips via proxy (Baka / Hentai / Urusai)
+    scold_entries = [
+        {
+            "id": cid,
+            "chara": "scold",
+            "text": text,
+            "url": url,
+            "tags": ["scold"],
+            "file": f"scold/{cid}.mp3",
+        }
+        for cid, text, url in CURATED_SCOLD_CLIPS
+    ]
+    async with _build_proxy_client(timeout=15.0) as pclient:
+        s_results = await asyncio.gather(*(_download_one(pclient, sem, e) for e in scold_entries))
+        s_saved = [r for r in s_results if r is not None]
+        all_saved.extend(s_saved)
+        counts["scold_extra"] = len(s_saved)
 
     if all_saved:
         CATALOG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -154,11 +196,33 @@ async def refresh_voice_catalog(max_per_chara: int = 35) -> Dict[str, int]:
 
 
 def load_catalog() -> List[Dict[str, Any]]:
-    if not CATALOG_PATH.is_file():
-        return []
-    try:
-        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-        voices = data.get("voices") or []
-        return [v for v in voices if isinstance(v, dict) and (VOICES_DIR / str(v.get("file", ""))).is_file()]
-    except Exception:
-        return []
+    voices: List[Dict[str, Any]] = []
+    known_files = set()
+    if CATALOG_PATH.is_file():
+        try:
+            data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+            for v in data.get("voices") or []:
+                rel = str(v.get("file", ""))
+                if isinstance(v, dict) and rel and (VOICES_DIR / rel).is_file():
+                    voices.append(v)
+                    known_files.add(rel)
+        except Exception:
+            pass
+
+    # Auto-discover any custom user-dropped MP3/OGG/WAV inside data/voices/scold/
+    if CUSTOM_SCOLD_DIR.is_dir():
+        for p in sorted(CUSTOM_SCOLD_DIR.iterdir()):
+            if p.is_file() and p.suffix.lower() in (".mp3", ".ogg", ".wav", ".amr") and p.stat().st_size > 1024:
+                rel = f"scold/{p.name}"
+                if rel not in known_files:
+                    voices.append(
+                        {
+                            "id": f"custom_{p.stem}",
+                            "chara": "scold",
+                            "text": p.stem,
+                            "tags": ["scold"],
+                            "file": rel,
+                        }
+                    )
+                    known_files.add(rel)
+    return voices
