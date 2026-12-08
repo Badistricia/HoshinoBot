@@ -128,7 +128,7 @@ def filter_comment(
 
 
 def format_quote(content: str, song_name: str) -> str:
-    return f"{content}\n——网易云音乐热评《{song_name}》"
+    return content
 
 
 async def _search_song_id(
