@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 logger = logging.getLogger("quotes.store")
 
@@ -58,7 +59,8 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 saver_name TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
                 images_json TEXT NOT NULL DEFAULT '[]',
-                essence_msg_id INTEGER DEFAULT NULL
+                essence_msg_id INTEGER DEFAULT NULL,
+                weight INTEGER NOT NULL DEFAULT 100
             )
             """
         )
@@ -77,6 +79,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
         if "essence_msg_id" not in columns:
             conn.execute(
                 "ALTER TABLE quotes ADD COLUMN essence_msg_id INTEGER DEFAULT NULL"
+            )
+        if "weight" not in columns:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN weight INTEGER NOT NULL DEFAULT 100"
             )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_quotes_group_author ON quotes(group_id, author_id)"
@@ -158,33 +164,59 @@ def add_quote(
 def get_random_quote(
     group_id: int,
     author_id: Optional[int] = None,
+    exclude_ids: Optional[Iterable[int]] = None,
     db_path: Optional[Path] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Return a random quote for the group, optionally filtered by author_id."""
+    """Return a weighted random quote (weight > 0) for the group, avoiding recently drawn IDs."""
+    excluded = {int(x) for x in (exclude_ids or ())}
     with _connect(db_path) as conn:
         if author_id is not None:
-            row = conn.execute(
-                """
-                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
-                FROM quotes
-                WHERE group_id = ? AND author_id = ?
-                ORDER BY RANDOM()
-                LIMIT 1
-                """,
+            pool = conn.execute(
+                "SELECT id, weight FROM quotes WHERE group_id = ? AND author_id = ? AND weight > 0",
                 (int(group_id), int(author_id)),
-            ).fetchone()
+            ).fetchall()
         else:
-            row = conn.execute(
-                """
-                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
-                FROM quotes
-                WHERE group_id = ?
-                ORDER BY RANDOM()
-                LIMIT 1
-                """,
+            pool = conn.execute(
+                "SELECT id, weight FROM quotes WHERE group_id = ? AND weight > 0",
                 (int(group_id),),
-            ).fetchone()
+            ).fetchall()
+
+        if not pool:
+            return None
+
+        candidates = [r for r in pool if int(r["id"]) not in excluded] if excluded else list(pool)
+        if not candidates:
+            candidates = list(pool)
+
+        ids = [int(r["id"]) for r in candidates]
+        weights = [max(1, int(r["weight"])) for r in candidates]
+        picked_id = random.choices(ids, weights=weights, k=1)[0]
+
+        row = conn.execute(
+            """
+            SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id, weight
+            FROM quotes
+            WHERE group_id = ? AND id = ?
+            """,
+            (int(group_id), picked_id),
+        ).fetchone()
     return _row_to_dict(row) if row is not None else None
+
+
+def set_quote_weight(
+    group_id: int,
+    qid: int,
+    weight: int,
+    db_path: Optional[Path] = None,
+) -> bool:
+    """Update a quote's draw weight (0=disabled, 20=low, 100=normal) within its group."""
+    w = max(0, min(100, int(weight)))
+    with _connect(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE quotes SET weight = ? WHERE group_id = ? AND id = ?",
+            (w, int(group_id), int(qid)),
+        )
+        return cur.rowcount > 0
 
 
 def get_quote_by_id(
@@ -196,7 +228,7 @@ def get_quote_by_id(
     with _connect(db_path) as conn:
         row = conn.execute(
             """
-            SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
+            SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id, weight
             FROM quotes
             WHERE group_id = ? AND id = ?
             """,
@@ -225,9 +257,9 @@ def search_quotes(
         if match_images:
             rows = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
+                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id, weight
                 FROM quotes
-                WHERE group_id = ?
+                WHERE group_id = ? AND weight > 0
                   AND (
                       content LIKE ? ESCAPE '\\'
                       OR author_name LIKE ? ESCAPE '\\'
@@ -241,9 +273,9 @@ def search_quotes(
         else:
             rows = conn.execute(
                 """
-                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id
+                SELECT id, group_id, author_id, author_name, content, saver_id, saver_name, created_at, images_json, essence_msg_id, weight
                 FROM quotes
-                WHERE group_id = ?
+                WHERE group_id = ? AND weight > 0
                   AND (content LIKE ? ESCAPE '\\' OR author_name LIKE ? ESCAPE '\\')
                 ORDER BY id DESC
                 LIMIT ?

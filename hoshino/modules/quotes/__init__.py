@@ -5,9 +5,10 @@ import asyncio
 import html
 import re
 import uuid
+from collections import deque
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import httpx
 from nonebot.command import SwitchException
@@ -26,6 +27,7 @@ sv_help = """
 - [查语录 关键词 / 搜索语录 关键词] 搜索群内语录（支持搜「图片」，最多显示 10 条）
 - [看语录 编号] 生成并查看指定编号语录卡片
 - [删语录 编号 / 删除语录 编号] 删除指定编号语录（管理员或原收录者）
+- [降权语录 编号 / 屏蔽语录 编号 / 恢复语录 编号] 调整语录权重（低权20 / 软删屏蔽0 / 普通100，仅管理员）
 - [导入精华 / 同步精华] 一键导入本群精华消息为语录（仅管理员）
 """.strip()
 
@@ -44,6 +46,17 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_GIF_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_DIM = 1280
 _IMPORTING_GROUPS: set[int] = set()
+_RECENT_QUOTE_IDS: Dict[int, Deque[int]] = {}
+_RECENT_WINDOW_SIZE = 8
+
+
+def _get_recent_ids(group_id: int) -> Deque[int]:
+    gid = int(group_id)
+    dq = _RECENT_QUOTE_IDS.get(gid)
+    if dq is None:
+        dq = deque(maxlen=_RECENT_WINDOW_SIZE)
+        _RECENT_QUOTE_IDS[gid] = dq
+    return dq
 
 
 def _extract_reply_id(ev: CQEvent) -> Optional[int]:
@@ -365,10 +378,12 @@ async def random_quote_cmd(bot, ev: CQEvent):
     if any(seg.type != "text" for seg in ev.message):
         raise SwitchException(ev.message)
 
-    quote = store.get_random_quote(ev.group_id)
+    recent = _get_recent_ids(ev.group_id)
+    quote = store.get_random_quote(ev.group_id, exclude_ids=recent)
     if quote is None:
         await bot.send(ev, "本群还没有入典语录哦，回复消息发送「入典」即可收录~")
         return
+    recent.append(int(quote["id"]))
     await _send_quote_card(bot, ev, quote)
 
 
@@ -386,11 +401,44 @@ async def random_user_quote_cmd(bot, ev: CQEvent):
     if target_uid is None:
         return
 
-    quote = store.get_random_quote(ev.group_id, author_id=target_uid)
+    recent = _get_recent_ids(ev.group_id)
+    quote = store.get_random_quote(ev.group_id, author_id=target_uid, exclude_ids=recent)
     if quote is None:
         await bot.send(ev, "这位群友还没有入典语录哦~")
         return
+    recent.append(int(quote["id"]))
     await _send_quote_card(bot, ev, quote)
+
+
+async def _set_weight_cmd(bot, ev: CQEvent, weight: int, label: str):
+    if not priv.check_priv(ev, priv.ADMIN):
+        await bot.send(ev, "仅群管理员可调整语录权重哦~")
+        return
+    raw_id = ev.message.extract_plain_text().strip().lstrip("#")
+    if not raw_id.isdigit():
+        await bot.send(ev, f"请提供正确的语录编号，例如：降权语录 12")
+        return
+    qid = int(raw_id)
+    ok = store.set_quote_weight(ev.group_id, qid, weight)
+    if not ok:
+        await bot.send(ev, f"本群未找到编号 #{qid} 的语录哦~")
+        return
+    await bot.send(ev, f"已将语录 #{qid} 设为【{label}】(权重 {weight})")
+
+
+@sv.on_prefix(("降权语录",))
+async def demote_quote_cmd(bot, ev: CQEvent):
+    await _set_weight_cmd(bot, ev, 20, "低权")
+
+
+@sv.on_prefix(("屏蔽语录",))
+async def mute_quote_cmd(bot, ev: CQEvent):
+    await _set_weight_cmd(bot, ev, 0, "屏蔽/软删")
+
+
+@sv.on_prefix(("恢复语录",))
+async def restore_quote_cmd(bot, ev: CQEvent):
+    await _set_weight_cmd(bot, ev, 100, "普通")
 
 
 def _format_search_preview(row: Dict[str, Any]) -> str:
