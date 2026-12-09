@@ -16,6 +16,7 @@ from ._config import (
     CQ_VOLATILE_PARAMS,
     DAILY_EMOJI_LIMIT,
     DAILY_SPEAK_LIMIT,
+    DAILY_VOICE_LIMIT,
     DEFAULT_EMOJI_POOL,
     ECHO_CONSECUTIVE_PROB,
     ECHO_SINGLE_PROB,
@@ -31,7 +32,6 @@ from ._config import (
     QUOTE_MAX_LEN,
     QUOTE_MIN_LEN,
     QUOTE_PER_USER_MSG_LIMIT,
-    QUOTE_PROB,
     QUOTE_RECENT_MEMORY_SIZE,
     QUOTE_SAMPLE_USERS,
     REPEAT_MAX_PROB,
@@ -39,6 +39,9 @@ from ._config import (
     REPEAT_STREAK_PROBS,
     SPEAK_COOLDOWN_SECONDS,
     URL_RE,
+    VOICE_COOLDOWN_SECONDS,
+    VOICE_EASTER_EGG_PROB,
+    VOICE_KEYWORD_RULES,
 )
 
 CN_TZ = timezone(timedelta(hours=8))
@@ -120,11 +123,19 @@ def match_emotion_emojis(text: str) -> Optional[Tuple[str, Tuple[int, ...]]]:
     return None
 
 
+def match_voice_easter_egg(text: str) -> Optional[str]:
+    """Return voice pool key if text matches a high-confidence PCR meme/nickname."""
+    for target_key, pattern in VOICE_KEYWORD_RULES:
+        if pattern.search(text):
+            return target_key
+    return None
+
+
 @dataclass
 class VibeDecision:
     """Mutually exclusive interaction decision for a single message."""
 
-    kind: str  # "repeat" | "emoji" | "echo" | "quote"
+    kind: str  # "repeat" | "emoji" | "echo" | "voice"
     text: str = ""
     emoji_id: Optional[int] = None
     reason: str = ""
@@ -140,8 +151,10 @@ class GroupVibeState:
     already_repeated: bool = False
     last_emoji_ts: float = 0.0
     last_speak_ts: float = 0.0
+    last_voice_ts: float = 0.0
     today_emoji_count: int = 0
     today_speak_count: int = 0
+    today_voice_count: int = 0
     recent_quotes: Deque[str] = field(
         default_factory=lambda: deque(maxlen=QUOTE_RECENT_MEMORY_SIZE)
     )
@@ -152,6 +165,7 @@ class GroupVibeState:
             self.day_key = key
             self.today_emoji_count = 0
             self.today_speak_count = 0
+            self.today_voice_count = 0
 
 
 class VibeEngine:
@@ -232,44 +246,53 @@ class VibeEngine:
             (ts - state.last_speak_ts) >= SPEAK_COOLDOWN_SECONDS
             and state.today_speak_count < DAILY_SPEAK_LIMIT
         )
+        voice_ready = (
+            speak_ready
+            and (ts - state.last_voice_ts) >= VOICE_COOLDOWN_SECONDS
+            and state.today_voice_count < DAILY_VOICE_LIMIT
+        )
 
-        # 1. 连续 2 人发同一句短句：优先小概率轻复读（本轮已复读过则不再重复）
+        # 1. 极低频 PCR 语音彩蛋（4% 概率 + 30 分钟冷却 + 每日上限 3 次）
+        if voice_ready:
+            target_key = match_voice_easter_egg(text)
+            if target_key and rand.random() < VOICE_EASTER_EGG_PROB:
+                return VibeDecision(
+                    kind="voice",
+                    text=target_key,
+                    reason=f"voice_egg:{target_key}",
+                )
+
+        # 2. 连续 2 人同短句轻复读
         if is_consecutive_repeat and speak_ready and not state.already_repeated:
             if rand.random() < ECHO_CONSECUTIVE_PROB:
                 return VibeDecision(kind="echo", text=text, reason="consecutive_echo")
 
-        # 2. 贴表情回应（独立冷却，互斥）
+        # 3. 情绪关键词贴表情 / 普通短句随机贴表情
         if emoji_ready:
             matched = match_emotion_emojis(text)
             if matched is not None:
-                label, pool = matched
+                label, emojis = matched
                 if rand.random() < EMOJI_EMOTION_PROB:
                     return VibeDecision(
                         kind="emoji",
-                        text=text,
-                        emoji_id=rand.choice(pool),
+                        emoji_id=rand.choice(emojis),
                         reason=f"emotion:{label}",
                     )
             else:
                 if rand.random() < EMOJI_RANDOM_PROB:
                     return VibeDecision(
                         kind="emoji",
-                        text=text,
                         emoji_id=rand.choice(DEFAULT_EMOJI_POOL),
                         reason="random_emoji",
                     )
 
-        # 3. 单人轻复读 或 近 3 天群友短句插嘴（共享说话冷却与每日上限，互斥）
-        if speak_ready:
-            roll = rand.random()
-            if not is_consecutive_repeat and not state.already_repeated:
-                if roll < ECHO_SINGLE_PROB:
-                    return VibeDecision(kind="echo", text=text, reason="single_echo")
-                if roll < ECHO_SINGLE_PROB + QUOTE_PROB:
-                    return VibeDecision(kind="quote", text=text, reason="recent_quote")
-            else:
-                if roll < QUOTE_PROB:
-                    return VibeDecision(kind="quote", text=text, reason="recent_quote")
+        # 4. 单人轻复读（已关闭近 3 天历史短句插嘴，避免“伪人感”）
+        if speak_ready and not is_consecutive_repeat and not state.already_repeated:
+            if rand.random() < ECHO_SINGLE_PROB:
+                return VibeDecision(kind="echo", text=text, reason="single_echo")
+            # --- 已停用：近 3 天群友短句随机插嘴（群友反馈太伪人） ---
+            # if roll < ECHO_SINGLE_PROB + QUOTE_PROB:
+            #     return VibeDecision(kind="quote", text=text, reason="recent_quote")
 
         return None
 
@@ -298,6 +321,18 @@ class VibeEngine:
         if quote_text:
             state.recent_quotes.append(quote_text)
 
+    def mark_voice_sent(
+        self,
+        group_id: int,
+        now: Optional[float] = None,
+    ) -> None:
+        ts = time.time() if now is None else float(now)
+        state = self._get_state(group_id, ts)
+        state.last_speak_ts = ts
+        state.last_voice_ts = ts
+        state.today_speak_count += 1
+        state.today_voice_count += 1
+
     def get_recent_quotes(self, group_id: int) -> Tuple[str, ...]:
         state = self._states.get(int(group_id))
         if state is None:
@@ -307,16 +342,20 @@ class VibeEngine:
     def get_status(self, group_id: int, now: Optional[float] = None) -> Dict[str, Any]:
         ts = time.time() if now is None else float(now)
         state = self._get_state(group_id, ts)
-        emoji_cd = max(0, int(EMOJI_COOLDOWN_SECONDS - (ts - state.last_emoji_ts)))
-        speak_cd = max(0, int(SPEAK_COOLDOWN_SECONDS - (ts - state.last_speak_ts)))
+        emoji_cd = max(0, int(EMOJI_COOLDOWN_SECONDS - (ts - state.last_emoji_ts))) if state.last_emoji_ts else 0
+        speak_cd = max(0, int(SPEAK_COOLDOWN_SECONDS - (ts - state.last_speak_ts))) if state.last_speak_ts else 0
+        voice_cd = max(0, int(VOICE_COOLDOWN_SECONDS - (ts - state.last_voice_ts))) if state.last_voice_ts else 0
         return {
             "day_key": state.day_key,
             "today_emoji_count": state.today_emoji_count,
             "daily_emoji_limit": DAILY_EMOJI_LIMIT,
             "today_speak_count": state.today_speak_count,
             "daily_speak_limit": DAILY_SPEAK_LIMIT,
+            "today_voice_count": state.today_voice_count,
+            "daily_voice_limit": DAILY_VOICE_LIMIT,
             "emoji_cooldown_left": emoji_cd,
             "speak_cooldown_left": speak_cd,
+            "voice_cooldown_left": voice_cd,
         }
 
 
@@ -328,53 +367,5 @@ def pick_recent_quote(
     rng: Optional[random.Random] = None,
     chat_history_mod: Any = None,
 ) -> Optional[str]:
-    """Synchronously query recent 3-day group messages and pick one clean quote.
-
-    Intended to be executed inside ``asyncio.to_thread``.
-    """
-    if chat_history_mod is None:
-        from hoshino.util import chat_history as chat_history_mod
-
-    rand = rng if rng is not None else random
-    exclude_ids: Sequence[int] = (int(self_id),) if self_id else ()
-    users = chat_history_mod.get_active_users(
-        group_id=int(group_id),
-        hours=QUOTE_LOOKBACK_HOURS,
-        min_messages=1,
-        limit=QUOTE_ACTIVE_USER_LIMIT,
-        exclude_user_ids=exclude_ids,
-    )
-    if not users:
-        return None
-
-    user_list = list(users)
-    rand.shuffle(user_list)
-    sampled_users = user_list[:QUOTE_SAMPLE_USERS]
-
-    blocked = set(recent_quotes)
-    blocked.add(current_text)
-
-    candidates: List[str] = []
-    seen = set()
-    for user in sampled_users:
-        uid = int(user["user_id"])
-        msgs = chat_history_mod.get_user_recent_messages(
-            group_id=int(group_id),
-            user_id=uid,
-            hours=QUOTE_LOOKBACK_HOURS,
-            limit=QUOTE_PER_USER_MSG_LIMIT,
-            min_len=QUOTE_MIN_LEN,
-            max_len=QUOTE_MAX_LEN,
-        )
-        for msg in msgs:
-            cleaned = normalize_and_validate_text(
-                msg, min_len=QUOTE_MIN_LEN, max_len=QUOTE_MAX_LEN
-            )
-            if not cleaned or cleaned in blocked or cleaned in seen:
-                continue
-            seen.add(cleaned)
-            candidates.append(cleaned)
-
-    if not candidates:
-        return None
-    return rand.choice(candidates)
+    """Deprecated (disabled to avoid uncanny bot behavior). Kept for backwards compatibility."""
+    return None

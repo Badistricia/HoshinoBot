@@ -20,6 +20,7 @@ logger = logging.getLogger("hoshino.modules.xcw.fetcher")
 DATA_DIR = Path(__file__).resolve().parent / "data"
 VOICES_DIR = DATA_DIR / "voices"
 CUSTOM_SCOLD_DIR = VOICES_DIR / "scold"
+LAOWU_DIR = VOICES_DIR / "laowu"
 CATALOG_PATH = DATA_DIR / "catalog.json"
 
 USER_AGENT = (
@@ -526,3 +527,23 @@ def load_catalog() -> List[Dict[str, Any]]:
                     )
                     known_files.add(rel)
     return voices
+
+
+def load_laowu_voices() -> List[Dict[str, Any]]:
+    """Auto-discover 老吴 cat meme audio clips from data/voices/laowu/ (isolated from PCR pool)."""
+    items: List[Dict[str, Any]] = []
+    if not LAOWU_DIR.is_dir():
+        return items
+    for p in sorted(LAOWU_DIR.iterdir()):
+        if p.is_file() and p.suffix.lower() in (".mp3", ".ogg", ".wav", ".amr") and p.stat().st_size >= MIN_AUDIO_BYTES:
+            items.append(
+                {
+                    "id": f"laowu_{p.stem}",
+                    "chara": "laowu",
+                    "chara_name": "老吴",
+                    "text": p.stem,
+                    "tags": ["laowu"],
+                    "file": f"laowu/{p.name}",
+                }
+            )
+    return items

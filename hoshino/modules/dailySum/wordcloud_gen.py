@@ -18,6 +18,25 @@ from .store import strip_urls_for_wordcloud
 # Suppress jieba startup info spam
 jieba.setLogLevel(30)
 
+_PCR_DICT_LOADED = False
+
+
+def _ensure_pcr_jieba_dict() -> None:
+    global _PCR_DICT_LOADED
+    if _PCR_DICT_LOADED:
+        return
+    _PCR_DICT_LOADED = True
+    try:
+        from hoshino.modules.priconne import _pcr_data
+        for names in _pcr_data.CHARA_NAME.values():
+            for n in names:
+                w = str(n).strip()
+                if 2 <= len(w) <= 8 and "（" not in w and "(" not in w:
+                    jieba.add_word(w, freq=5000)
+    except Exception:
+        pass
+
+
 STOPWORDS = {
     "的", "了", "是", "我", "你", "他", "她", "它", "们", "在", "有", "和", "就", "不", "人", "都",
     "一", "一个", "上", "也", "很", "到", "说", "要", "去", "会", "着", "没有", "看", "好", "自己",
@@ -56,6 +75,7 @@ def generate_wordcloud_image(
     subtitle: str,
 ) -> Optional[Path]:
     """Generate a crisp 1200x880 JPEG wordcloud card with header; returns None if not enough words."""
+    _ensure_pcr_jieba_dict()
     freq: Counter[str] = Counter()
     for m in messages:
         cleaned = strip_urls_for_wordcloud(m.get("content") or "")

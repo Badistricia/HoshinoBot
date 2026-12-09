@@ -1,22 +1,22 @@
 """Lightweight, non-intrusive group chat micro-interaction plugin for HoshinoBot."""
 from __future__ import annotations
 
-import asyncio
+import base64
 import random
 
 from nonebot import on_command
 
 from hoshino import R, Service, priv, util
-from hoshino.typing import CQEvent
+from hoshino.typing import CQEvent, MessageSegment
 
-from ._engine import VibeEngine, pick_recent_quote
+from ._engine import VibeEngine
 
 SV_HELP = """[群聊微互动 vibe]
 克制、不刷屏的轻量群聊互动：
 - 同群连续 ≥3 次相同消息时概率跟风复读（支持文字/图片/表情）
 - 偶尔给群友消息贴个 QQ 表情回应
 - 偶尔轻复读（连续 2 人发同一短句时略提高概率）
-- 偶尔自然插一句近 3 天群友说过的有趣短句
+- 极低概率（4%，30分钟冷却）在聊到 PCR 角色黑话时冒一句角色语音彩蛋
 
 指令：
 - vibe状态 / 互动状态：查看本群今日互动统计与冷却状态
@@ -47,11 +47,32 @@ async def vibe_status(bot, ev: CQEvent):
     msg = (
         f"[vibe 状态] ({status['day_key']})\n"
         f"今日贴表情：{status['today_emoji_count']} / {status['daily_emoji_limit']} 次\n"
-        f"今日插嘴/复读：{status['today_speak_count']} / {status['daily_speak_limit']} 次\n"
+        f"今日复读/互动：{status['today_speak_count']} / {status['daily_speak_limit']} 次\n"
+        f"今日语音彩蛋：{status['today_voice_count']} / {status['daily_voice_limit']} 次\n"
         f"贴表情冷却：{_format_cd(status['emoji_cooldown_left'])}\n"
-        f"发言冷却：{_format_cd(status['speak_cooldown_left'])}"
+        f"发言冷却：{_format_cd(status['speak_cooldown_left'])}\n"
+        f"语音彩蛋冷却：{_format_cd(status['voice_cooldown_left'])}"
     )
     await bot.send(ev, msg)
+
+
+def _pick_cached_voice_path(target_key: str):
+    """Pick a local cached voice MP3 from xcw voice box without any network IO."""
+    from hoshino.modules.xcw._fetcher import VOICES_DIR, load_catalog, load_laowu_voices
+
+    if target_key == "laowu":
+        pool = load_laowu_voices()
+    else:
+        voices = load_catalog()
+        if target_key == "scold":
+            pool = [v for v in voices if "scold" in (v.get("tags") or [])]
+        else:
+            pool = [v for v in voices if v.get("chara") == target_key and "normal" in (v.get("tags") or [])]
+    if not pool:
+        return None
+    chosen = random.choice(pool)
+    p = VOICES_DIR / str(chosen.get("file") or "")
+    return p if p.is_file() else None
 
 
 @sv.on_message("group")
@@ -89,6 +110,18 @@ async def on_group_vibe(bot, ev: CQEvent):
         _engine.mark_emoji_result(ev.group_id, success=success)
         return
 
+    if decision.kind == "voice":
+        try:
+            audio_path = _pick_cached_voice_path(decision.text)
+            if not audio_path:
+                return
+            b64 = base64.b64encode(audio_path.read_bytes()).decode("ascii")
+            await bot.send(ev, MessageSegment.record(f"base64://{b64}"))
+            _engine.mark_voice_sent(ev.group_id)
+        except Exception as exc:
+            sv.logger.debug(f"[vibe] voice easter egg failed (gid={ev.group_id}): {exc}")
+        return
+
     if decision.kind == "echo":
         try:
             await bot.send(ev, decision.text)
@@ -97,28 +130,9 @@ async def on_group_vibe(bot, ev: CQEvent):
             sv.logger.debug(f"[vibe] echo send failed (gid={ev.group_id}): {exc}")
         return
 
-    if decision.kind == "quote":
-        recent_quotes = _engine.get_recent_quotes(ev.group_id)
-        try:
-            quote = await asyncio.to_thread(
-                pick_recent_quote,
-                ev.group_id,
-                decision.text,
-                recent_quotes,
-                self_id,
-            )
-        except Exception as exc:
-            sv.logger.debug(f"[vibe] pick_recent_quote failed (gid={ev.group_id}): {exc}")
-            return
-
-        if not quote:
-            return
-
-        try:
-            await bot.send(ev, quote)
-            _engine.mark_speak_sent(ev.group_id, quote_text=quote)
-        except Exception as exc:
-            sv.logger.debug(f"[vibe] quote send failed (gid={ev.group_id}): {exc}")
+    # --- 已关闭：近 3 天群友短句随机插嘴（群友反馈太伪人） ---
+    # if decision.kind == "quote":
+    #     ...
 
 
 # ============================================ #

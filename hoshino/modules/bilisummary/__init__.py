@@ -556,7 +556,7 @@ async def bilibili_help_command(bot, ev: CQEvent):
 # 创建全局视频下载器实例
 video_downloader = VideoDownloader()
 
-@sv.on_keyword(('下载视频', '视频下载', '下载'))
+@sv.on_fullmatch(('下载视频', '视频下载', 'b站下载', 'B站下载', '下载b站视频', '下载B站视频'))
 async def video_download_handler(bot, ev: CQEvent):
     """处理视频下载请求"""
     # 检查是否为回复消息

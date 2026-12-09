@@ -15,16 +15,18 @@ from ._fetcher import (
     VOICES_DIR,
     fetch_character_voices,
     load_catalog,
+    load_laowu_voices,
     refresh_voice_catalog,
     resolve_character,
 )
 
-SV_HELP = """【PCR 角色语音盒】
+SV_HELP = """【PCR 角色语音盒 & 老吴语音】
 - [语音 / 来句语音] 随机播放已缓存角色语音
 - [语音 <角色名/昵称>] 播放指定 PCR 角色语音（如：语音 凯留 / 语音 佩可 / 语音 511，未缓存角色会自动从 BWIKI 现拉）
 - [xcw / 镜华语音 / 小仓唯] 随机镜华语音
 - [凯留语音 / 凯露语音 / 黑猫语音] 随机凯留语音
 - [骂我 / 杂鱼 / 变态 / hentai / baka / 无路赛] 镜华 & 凯留本人骂人/怼人原声
+- [老吴 / 叫老吴 / 老吴撼地掌] 随机老吴猫叫原声
 - [语音统计 / 语音列表] 查看已缓存角色与语音数量
 - [更新语音库] 重新同步热门与看板娘语音库（仅管理员）""".strip()
 
@@ -166,9 +168,29 @@ async def cmd_pure_scold(bot: HoshinoBot, ev: CQEvent):
     await _send_voice(bot, ev, chara=None, require_tag="scold")
 
 
+@sv.on_fullmatch(("老吴", "叫老吴", "老吴叫", "来声老吴", "老吴撼地掌"))
+async def cmd_laowu_voice(bot: HoshinoBot, ev: CQEvent):
+    gid = int(getattr(ev, "group_id", 0) or getattr(ev, "user_id", 0) or 0)
+    if not _cd.check(gid):
+        return
+    _cd.start_cd(gid)
+
+    pool = load_laowu_voices()
+    if not pool:
+        await bot.send(ev, "老吴今天嗓子哑了，音频库暂无文件哦~")
+        return
+
+    recent = _get_recent(gid)
+    fresh = [v for v in pool if v.get("id") not in recent]
+    chosen = random.choice(fresh if fresh else pool)
+    recent.append(str(chosen.get("id") or ""))
+    await _send_voice_item(bot, ev, chosen)
+
+
 @sv.on_fullmatch(("语音统计", "语音列表", "语音角色"))
 async def cmd_voice_stats(bot: HoshinoBot, ev: CQEvent):
     voices = load_catalog()
+    laowu_cnt = len(load_laowu_voices())
     by_chara: Dict[str, int] = {}
     names: Dict[str, str] = {"kyoka": "镜华", "kyaru": "凯露"}
     for v in voices:
@@ -184,9 +206,9 @@ async def cmd_voice_stats(bot: HoshinoBot, ev: CQEvent):
     chara_list = "、".join(names.get(ck, ck) for ck in by_chara.keys())
     await bot.send(
         ev,
-        f"🎙️ PCR 语音盒已就绪：共 {len(by_chara)} 位角色 / {total_normal} 条对白｜本家骂我池 {s_cnt} 条\n"
+        f"🎙️ PCR 语音盒已就绪：共 {len(by_chara)} 位角色 / {total_normal} 条对白｜本家骂我池 {s_cnt} 条｜老吴池 {laowu_cnt} 条\n"
         f"已缓存角色：{chara_list}\n"
-        f"💡 发送「语音 角色名」可播放任意角色，未缓存的会自动从 BWIKI 现拉~",
+        f"💡 发送「语音 角色名」可播放任意角色，发送「老吴」听老吴叫声~",
     )
 
 

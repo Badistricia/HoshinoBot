@@ -83,3 +83,5 @@ class Game:
 
 from . import desc_guess
 from . import avatar_guess
+
+from . import voice_guess
